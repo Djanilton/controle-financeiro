@@ -74,3 +74,17 @@ O **Controle Financeiro** é a aplicação principal. O antigo **Minha Obra** (`
 
 ## Instruções do projeto do ChatGPT
 As instruções de um Projeto do ChatGPT e seu histórico não são necessariamente visíveis no Codex. O repositório e este arquivo são as referências permanentes para desenvolvimento; use os arquivos de origem fornecidos e confirme premissas quando houver divergências.
+
+
+## Revisões, auditoria e economia de execução
+
+O procedimento complementar é [docs/PROCESSO_REVISOES_AUDITORIAS_CONTINUIDADE.md](docs/PROCESSO_REVISOES_AUDITORIAS_CONTINUIDADE.md). Siga as instruções deste AGENTS.md e utilize a matriz central de requisitos como registro público; não duplique fontes de verdade.
+
+- Antes de responder sobre estado do produto ou delegar código, confronte HEAD remoto, branches, PRs e issues com implementação, consumidores, testes, README e decisões vigentes. Identifique branch e SHA; não trate documentação, CI, merge, deploy e homologação como sinônimos.
+- Preserve IDs estáveis já existentes em docs/REQUISITOS_E_PENDENCIAS.md. Registre revisões de governança, release e auditoria com SHA, escopo, alterações, evidências, limites e pendências. Não renumere itens nem reabra problemas já comprovadamente resolvidos.
+- Use o artefato GitHub Actions auditoria-fonte-SHA e docs/AUDITORIA_AUTOMATICA.md para baixar, conferir integridade e testar a fonte exata em cópia isolada. Reutilize evidências do CI, screenshots e testes anteriores; execute independentemente somente o delta relevante. Logs não substituem testes próprios.
+- ChatGPT faz primeiro análise, pesquisa, comparação, documentação, inspeção e testes reversíveis que as ferramentas permitirem. Reserve Codex para implementação integrada e regressões que não sejam viáveis aqui. Prompts devem conter somente lacunas comprovadas, IDs afetados, SHA, arquivos, restrições, testes e critérios de conclusão; não reenviar prompts já executados.
+- Decisão material ambígua sobre arquitetura, esquema, contrato, identidade financeira ou fluxo de interface exige opções e aprovação antes da mudança. Não ampliar escopo nem confundir reaproveitar com substituir/unificar.
+- **Continuidade única e privada:** o arquivo CONTINUIDADE_CONTROLE_FINANCEIRO_ATUAL.md, se disponibilizado no Projeto ChatGPT/OneDrive privado, reúne estado, decisões, revisão, prompts e deltas. Nunca adicioná-lo ao GitHub público. Atualização da conversa não implica atualização automática do arquivo; não alegar que foi escrito sem comprovação.
+- Distinguir em toda entrega: implementado, integrado, sinteticamente testado, validado com fonte real autorizada, homologado, bloqueado e não verificado. Teste de botões com rede simulada não comprova OAuth/OneDrive/MCP reais.
+- Auditoria e documentação não autorizam escrita no OneDrive, migração, exclusão, alteração de transações ou merge/deploy. Publicações e operações irreversíveis dependem de autorização expressa e confirmação posterior separada.
