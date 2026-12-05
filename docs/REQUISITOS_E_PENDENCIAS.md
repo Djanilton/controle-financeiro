@@ -913,3 +913,9 @@ Validação local registrada em 16/11: suíte completa com 558 testes Node/Pytho
 - Estado verificado do código: `app-state.js` e `construction-host.js` continuam com rota legada ativa; `private-cutover-core.js` e `private-graph-transport.js` permanecem preparatórios, com testes sintéticos, não instanciados como migração real.
 - Inventário somente de metadados da pasta operacional e da raiz de fontes feita fora do repositório; informações privadas e IDs não publicados. **Não** declarar base remota atualizada com o dispositivo sem comparar pendências locais, origem e ETags.
 - Falta: comprovar backups privados, integridade, duas sessões/gravadores, esquema real, rota/destino, rollback e autorização explícita antes de mudar a base ativa. Não criar destinos ou mover arquivos automaticamente nesta alteração.
+
+
+## 05/12/2026 — Inventário visual automatizado (auditoria sem fontes reais)
+
+- **Implementado; homologação CI pendente da execução deste PR:** `tests/browser-ui-inventory.cjs` adiciona navegação sintética por todas as abas exceto a conciliação, que é aberta em sessão isolada, nas larguras de 1440 e 390 pixels. Registra screenshots e inventário de botões, erros JS, solicitações externas e overflow. Nenhum botão de aplicação/importação/escrita é acionado.
+- O CI incorpora o roteiro e publica `auditoria-visual-<SHA>` para inspeção de capturas, em contexto limpo e sem contas/dados financeiros. **Não equivale** a homologação com Microsoft, OneDrive, MCP reais ou clique de todos os controles operacionais; estes permanecem em auditoria funcional específica.

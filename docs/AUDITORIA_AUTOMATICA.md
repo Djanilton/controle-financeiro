@@ -77,3 +77,10 @@ Se o arquivo de auditoria não puder ser construído ou a regressão falhar,
 o job é marcado como falho. Quando o empacotamento tiver passado, o ZIP ainda
 será anexado para diagnóstico. Corrigir na branch e PR, sem publicar na main
 automaticamente e sem modificar bases locais ou OneDrive.
+
+
+## Capturas e inventário de interface sem dados privados
+
+O roteiro `tests/browser-ui-inventory.cjs` usa um contexto novo, sem login, com todas as solicitações externas bloqueadas. Abre as áreas do menu principal em resoluções desktop e mobile, fotografa cada tela, inventaria os botões (ID, nome acessível, desabilitado/visível), registra transbordamento horizontal e confere erros JavaScript. Abre a conciliação em outro contexto isolado. O inventário **não aciona** botões de envio, importação, exclusão, sincronização, pagamento, autorização ou migração; portanto não deve ser descrito como teste funcional exaustivo de todos os botões.
+
+O workflow `Validar Pull Request` executa o novo roteiro após os 30 existentes e envia os arquivos sintéticos no artefato `auditoria-visual-<SHA>`, com retenção de 14 dias. A conferência individual de cada ação perigosa deve usar mocks de rede, estado e cenários próprios; nenhum teste pode acessar dados reais ou introduzir um atalho de escrita.

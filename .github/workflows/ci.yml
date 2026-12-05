@@ -58,3 +58,14 @@ jobs:
           node tests/browser-inss-pdf.cjs
           node tests/browser-invoice-bootstrap.cjs
           node tests/browser-mcp-categories.cjs
+          node tests/browser-ui-inventory.cjs
+
+      - name: Arquivar capturas e inventário somente sintéticos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: auditoria-visual-${{ github.sha }}
+          path: artifacts/ui-audit/
+          if-no-files-found: warn
+          retention-days: 14
+          compression-level: 6
