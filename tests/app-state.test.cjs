@@ -156,3 +156,17 @@ test('uma revisão iniciada em outra aba bloqueia a aba operacional antes do bac
  assert.equal(editing.ctx.data.transactions[0].amount,91);
  assert.equal(vm.runInContext('appWriteEnabled()',editing.ctx),false);
 });
+
+
+test('edição posterior em outra aba preserva o bloqueio de revisão já persistido',async()=>{
+ const h=harness({remote:true});
+ h.ctx.data={transactions:[],sources:[]};
+ await vm.runInContext('init()',h.ctx);
+ await vm.runInContext('authorizeAppState()',h.ctx);
+ h.store.set(syncKey,JSON.stringify({etag:'current',dirty:true,reviewLocked:true}));
+ await vm.runInContext('data.transactions[0].amount=92;dbSet("main",data)',h.ctx);
+ assert.equal(JSON.parse(h.store.get(syncKey)).reviewLocked,true);
+ await assert.rejects(vm.runInContext('saveAppState()',h.ctx),/Conciliação/);
+ assert.deepEqual(h.writes,[]);
+ assert.equal(h.ctx.data.transactions[0].amount,92);
+});

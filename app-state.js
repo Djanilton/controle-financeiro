@@ -6,7 +6,14 @@ function appStateData(){const result={...data};for(const key of ['constructionSn
 function appStateSignature(value=appStateData()){return JSON.stringify({data:value.data,manual:value.manual})}
 let appStorageUnsafe=false, appLocalSavedAt=null, appVersionConflict=false;
 function appStorageFailure(error){appStorageUnsafe=true;pauseAppWrites();appSyncStatus='Falha no armazenamento local. Alterações podem ser perdidas ao fechar o navegador. Exporte uma cópia antes de fechar.';toast(appSyncStatus);return error}
-function saveSyncMeta(){try{localStorage.setItem(APP_SYNC_KEY,JSON.stringify(appSync))}catch(error){throw appStorageFailure(error)}}
+function persistedSyncMeta(){return JSON.parse(localStorage.getItem(APP_SYNC_KEY)||'null')}
+function saveSyncMeta({clearReviewLock=false}={}){
+ try{
+  // Normal local edits must not clear a review started by another tab.
+  if(!clearReviewLock&&persistedSyncMeta()?.reviewLocked)appSync.reviewLocked=true;
+  localStorage.setItem(APP_SYNC_KEY,JSON.stringify(appSync));
+ }catch(error){throw appStorageFailure(error)}
+}
 addEventListener('beforeunload',event=>{if(appStorageUnsafe){event.preventDefault();event.returnValue=''}});
 function hasAppData(){return Object.values(data).some(value=>Array.isArray(value)&&value.length>0)||
  !!(data.payroll?.baseline?.length||data.payroll?.documents?.length||
@@ -97,7 +104,7 @@ async function saveAppState({allowCreate=false}={}){
  const assertWritable=()=>{
   if(!appWriteEnabled(session))throw Error('Autorização de gravação encerrada. Alterações locais preservadas.');
   let persisted;
-  try{persisted=JSON.parse(localStorage.getItem(APP_SYNC_KEY)||'null')}catch(error){throw appStorageFailure(error)}
+  try{persisted=persistedSyncMeta()}catch(error){throw appStorageFailure(error)}
   if(persisted?.reviewLocked&&!session.review)throw Error('Outra aba está revisando a base. Gravação bloqueada.');
  };
  appSyncTask=(async()=>{const revision=appRevision,current=await appStateMetadata();if((current?.eTag||'')!==(appSync.etag||''))throw Error('Outra sessão alterou a base. Suas alterações locais foram preservadas; confira em Configurações.');
@@ -192,7 +199,7 @@ async function applyReviewedBaseLocked(){
  appLoading=false;appVersionConflict=false;appReconcileSending=true;await saveAppState();appReconcileSending=false;
  if(appSync.dirty)throw Error('Existem alterações posteriores ao envio. Compare novamente antes de concluir.');
  await appDbBefore('reconciliation-journal',{stage:'complete'});
- appSync.reviewLocked=false;appConflictLocked=false;saveSyncMeta();appConflictReview=null;render();
+ appSync.reviewLocked=false;appConflictLocked=false;saveSyncMeta({clearReviewLock:true});appConflictReview=null;render();
  }catch(error){appSync.reviewLocked=true;appConflictLocked=true;appSyncStatus='Conciliação interrompida. Não feche sem exportar a cópia de recuperação. Compare novamente; não force a substituição.';try{saveSyncMeta()}catch{}throw Error(appSyncStatus)}finally{if(appWriteSession===session)pauseAppWrites();appLoading=false;appReconcileSending=false}
 
 }
