@@ -10,3 +10,23 @@ test('recusa destino existente, mantém backups/jornal e não apaga fontes após
 test('origem alterada ou backup adulterado impede corte sem remover cópias parciais',async()=>{const {m,t,plan,a}=await setup();a.eTag='changed';await assert.rejects(T.stageWithBackups(plan,t,{authorized:true,backupPrefix:'x'}),/SOURCE_CHANGED/);const x=await setup(),journal=await T.stageWithBackups(x.plan,x.t,{authorized:true,backupPrefix:'y'});x.m.map.get(journal.backups[0].id).content='{}';await assert.rejects(T.activateVerified(journal,x.t,{authorized:true,verifyRevocation:async()=>({allKnownWritersRevoked:true,writers:[{revoked:true}],auditReference:'p'})}),/BACKUP_CHANGED/)});
 test('histórico Graph simulado conserva eventos, exige backup/ETag/consentimento e confirma hash por releitura',async()=>{const m=mock(),remote=[{schema:'invoice-review-event-v1',id:'remote',state:'marked'}],local=[{schema:'invoice-review-event-v1',id:'local',state:'pending'}],item=m.put('Private/Conciliações/historico-conciliacoes.json',JSON.stringify(remote)),t=transport(m),plan=H.prepare(local,remote,{etag:item.eTag});await assert.rejects(t.commitHistory(plan),/AUTHORIZATION/);const r=await t.commitHistory(plan,{authorized:true,backupName:'history-backup.json'});assert.equal(r.entries.length,2);assert.equal(m.requests.filter(q=>q.method==='PUT'&&q.headers['If-Match']).length,1);assert.deepEqual(JSON.parse([...m.map.values()].find(v=>v.path==='Private/Backups/history-backup.json').content),remote);assert.equal(r.applyAllowed,false);assert.deepEqual(plan.backup,remote)});
 test('conflitos de histórico e ETag concorrente nunca sobrescrevem; criação inicial não substitui remoto',async()=>{const m=mock(),a={schema:'invoice-review-event-v1',id:'same',state:'marked'},i=m.put('Private/Conciliações/historico-conciliacoes.json',JSON.stringify([a])),t=transport(m);await assert.rejects(t.commitHistory(H.prepare([{...a,state:'pending'}],[a],{etag:i.eTag}),{authorized:true,backupName:'x.json'}),/AUTHORIZATION/);await assert.rejects(t.commitHistory(H.prepare([], [a],{etag:'old'}),{authorized:true,backupName:'x.json'}),/CONFLICT/);await assert.rejects(t.createHistory([a],{authorized:true}),/CONFLICT/);assert.equal(m.requests.filter(q=>q.method==='PUT'&&q.headers['If-Match']).length,0)});
+
+test('retomada do diário relê as duas origens, cópias e backups exclusivamente por GET',async()=>{
+ const {m,t,plan}=await setup(),journal=await T.stageWithBackups(plan,t,{authorized:true,backupPrefix:'resume'});
+ const before=m.requests.length,result=await T.verifyStagedCopies(plan,JSON.parse(JSON.stringify(journal)),transport(m,false));
+ assert.equal(result.verified,true);
+ assert.equal(result.applyAllowed,false);
+ assert.ok(m.requests.slice(before).every(request=>request.method==='GET'));
+});
+
+test('diário adulterado e origem alterada bloqueiam a retomada',async()=>{
+ const {m,t,plan,a}=await setup(),journal=await T.stageWithBackups(plan,t,{authorized:true,backupPrefix:'resume'});
+ const tampered=structuredClone(journal);
+ tampered.backups[0].id=tampered.entries[0].id;
+ const before=m.requests.length;
+ await assert.rejects(T.verifyStagedCopies(plan,tampered,transport(m,false)),/JOURNAL_INVALID/);
+ assert.equal(m.requests.length,before);
+ a.eTag='newer';
+ await assert.rejects(T.verifyStagedCopies(plan,journal,transport(m,false)),/VERSION_CHANGED/);
+ assert.ok(m.requests.slice(before).every(request=>request.method==='GET'));
+});

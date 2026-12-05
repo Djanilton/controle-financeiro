@@ -26,6 +26,30 @@ function create({request,basesFolder,backupsFolder,historyFolder,allowWrites=fal
  };
 }
 async function stageWithBackups(plan,transport,{authorized=false,backupPrefix}={}){if(!authorized||!backupPrefix)throw Error('CUTOVER_BACKUP_AUTHORIZATION_REQUIRED');const backups=[];try{for(const e of plan.entries){const current=await transport.readSource(e.id);if(current.eTag!==e.eTag||await M.digest(current.content)!==e.hash)throw Error('CUTOVER_SOURCE_CHANGED');const b=await transport.backup(backupPrefix+'-'+e.name,current.content);backups.push({name:e.name,id:b.id,eTag:b.eTag,hash:e.hash})}const journal=await M.stage(plan,transport,{authorized:true});return {...journal,sourceWritable:null,sourceWriteStatus:'revocation-not-verified',backups}}catch(error){error.journal={phase:'failed',active:'source',sourceWritable:false,targetWritable:false,...error.journal,sourceWritable:null,sourceWriteStatus:'revocation-not-verified',backups};throw error}}
+// Reopening a journal is read-only. A local journal is never authority to switch routes.
+async function verifyStagedCopies(plan,journal,transport){
+ if(plan?.schema!=='private-cutover-plan-v1'||journal?.phase!=='verified-awaiting-switch'||
+    journal.active!=='source'||journal.targetWritable!==false||
+    !Array.isArray(plan.entries)||plan.entries.length!==2||
+    !Array.isArray(journal.entries)||journal.entries.length!==2||
+    !Array.isArray(journal.backups)||journal.backups.length!==2)throw Error('CUTOVER_JOURNAL_INVALID');
+ const names=['controle-financeiro-app.json','dados-construcao-controle-financeiro.json'];
+ const groups=[plan.entries,journal.entries,journal.backups];
+ if(groups.some(group=>names.some(name=>group.filter(entry=>entry?.name===name).length!==1))||
+    new Set(groups.flat().map(entry=>entry.id)).size!==6)throw Error('CUTOVER_JOURNAL_INVALID');
+ for(const name of names){
+  const [source,target,backup]=groups.map(group=>group.find(entry=>entry.name===name));
+  if(groups.some(group=>group.some(entry=>!entry.id||!entry.eTag))||
+    !/^[a-f0-9]{64}$/.test(source.hash)||target.hash!==source.hash||backup.hash!==source.hash)
+   throw Error('CUTOVER_JOURNAL_INVALID');
+  for(const [entry,read] of [[source,transport.readSource],[target,transport.readTarget],[backup,transport.readTarget]]){
+   const observed=await read(entry.id);
+   if(observed.id!==entry.id||observed.eTag!==entry.eTag||typeof observed.content!=='string'||await M.digest(observed.content)!==source.hash)
+    throw Error('CUTOVER_RECOVERY_VERSION_CHANGED');
+  }
+ }
+ return {verified:true,applyAllowed:false,files:names};
+}
 async function activateVerified(journal,transport,{authorized=false,verifyRevocation}={}){if(!authorized||typeof verifyRevocation!=='function'||journal.backups?.length!==2)throw Error('CUTOVER_DISTRIBUTED_REVOCATION_REQUIRED');const proof=await verifyRevocation();if(proof?.allKnownWritersRevoked!==true||!Array.isArray(proof.writers)||!proof.writers.length||proof.writers.some(w=>w.revoked!==true)||!proof.auditReference)throw Error('CUTOVER_DISTRIBUTED_REVOCATION_REQUIRED');for(const b of journal.backups){const v=await transport.readTarget(b.id);if(v.eTag!==b.eTag||await M.digest(v.content)!==b.hash)throw Error('CUTOVER_BACKUP_CHANGED')}return {...await M.activate(journal,transport,{authorized:true,sourceWriteLeaseRevoked:true}),sourceWriteStatus:'externally-verified-revoked'}}
-const api={create,stageWithBackups,activateVerified};if(typeof module==='object'&&module.exports)module.exports=api;else root.PrivateGraphTransport=api;
+const api={create,stageWithBackups,verifyStagedCopies,activateVerified};if(typeof module==='object'&&module.exports)module.exports=api;else root.PrivateGraphTransport=api;
 })(globalThis);

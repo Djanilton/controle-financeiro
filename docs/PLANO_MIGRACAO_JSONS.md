@@ -55,3 +55,7 @@ Testes sintéticos existentes: `private-graph-transport.test.cjs`, `consolidated
 O código ativo de `app-state.js`/`construction-host.js` ainda utiliza a rota de compatibilidade `Aplicativos/Minha Obra`. A configuração de `Dados privados/Bases` ainda não altera a rota ativa. A constatação de arquivos na origem por metadados não comprova que sejam a versão mais recente quando há alterações locais não sincronizadas. Não afirmar que o arquivo em nuvem está atualizado nem copiar conteúdo em silêncio.
 
 **Próxima execução autorizada:** realizar somente leitura e inventário privado, incluindo origem/destino, versão, ETag e cópias locais pendentes; documentar achados em relatório privado, não neste repositório público. Eventual criação de pastas, backup, transferência, corte, desativação de gravadores ou substituição de base exige autorização específica, checklist e recuperação comprovada.
+
+### Retomada em leitura
+
+`PrivateGraphTransport.verifyStagedCopies(plan,journal,transport)` confere um diário completo com o plano privado original. Compara dois arquivos nomeados em cada fase, exige seis IDs distintos e relê origem, backup e cópia por ETag e hash. Mudança, corrupção ou diário parcial exige nova conferência. O resultado indica verificação de cópias e mantém `applyAllowed:false`. As rotinas de cópia e corte continuam isoladas em transporte injetado. A execução real requer diário persistente e prova externa de revogação dos gravadores, além da autorização específica.

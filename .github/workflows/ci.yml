@@ -59,6 +59,7 @@ jobs:
           node tests/browser-invoice-bootstrap.cjs
           node tests/browser-mcp-categories.cjs
           node tests/browser-ui-inventory.cjs
+          node tests/browser-base-integrity.cjs
 
       - name: Arquivar capturas e inventário somente sintéticos
         if: always()
