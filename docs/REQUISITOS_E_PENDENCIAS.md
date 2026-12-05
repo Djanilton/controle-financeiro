@@ -919,3 +919,19 @@ Validação local registrada em 16/11: suíte completa com 558 testes Node/Pytho
 
 - **Implementado; homologação CI pendente da execução deste PR:** `tests/browser-ui-inventory.cjs` adiciona navegação sintética por todas as abas exceto a conciliação, que é aberta em sessão isolada, nas larguras de 1440 e 390 pixels. Registra screenshots e inventário de botões, erros JS, solicitações externas e overflow. Nenhum botão de aplicação/importação/escrita é acionado.
 - O CI incorpora o roteiro e publica `auditoria-visual-<SHA>` para inspeção de capturas, em contexto limpo e sem contas/dados financeiros. **Não equivale** a homologação com Microsoft, OneDrive, MCP reais ou clique de todos os controles operacionais; estes permanecem em auditoria funcional específica.
+
+## 05/12/2026 — Integridade da base e retomada da preparação de migração
+
+| Área | Situação | Evidência ou dependência |
+|---|---|---|
+| Diagnóstico e segurança da base | Implementado | Configurações → Sincronizações → Integridade das bases privadas. A ação consulta metadados com sessão já ativa e permissões de leitura. O painel diferencia formato de backup, salvamento da sessão, data do arquivo, ETag, pendências e conflito. |
+| Sincronização financeira | Validado com dados sintéticos | A abertura preserva cópias divergentes mesmo com `dirty` desligado e independente da data remota. Arquivo ausente não é recriado pela reconexão. Revisar versão da nuvem abre a comparação existente. A leitura confere alterações no armazenamento por outra aba e a versão remota antes de carregar. |
+| Migração privada | Preparação testada | Verificação somente GET para retomar diário já preparado: duas origens, backups e destinos confrontados com IDs, ETag e SHA-256. Identidades duplicadas e versões divergentes bloqueiam. |
+| Migração privada real | Bloqueado | Confirmar conta, versão do navegador habitual, destino, recuperação privada e revogação externa dos gravadores. Persistência operacional do diário, manifesto de corte condicional e autorização específica ainda necessários. |
+| SAC, obra, FGTS, CDI e investimentos | Paridade real não verificada | Encontrada a planilha de nome exato na pasta da construção. A versão visível no OneDrive tem data de 18/10/2026. O conector retornou texto, com falha na obtenção dos bytes XLSX para a auditoria de fórmulas. Reutilizar `verify-workbooks.cjs`, `verify-migration.cjs` e o validador Python após obter a planilha original autorizada. |
+| Faturas, rateios, patrimônio e INSS | Regressões sintéticas em CI | Homologação com fontes privadas atuais permanece não verificada. O contrato de rateio normalizado e o bloqueio MCP direto permanecem ativos. |
+| Interface | Cobertura adicional | Teste dirigido do botão de diagnóstico em desktop e mobile, cópia ausente, backup inválido, versão divergente, sessão expirada e página já aberta offline. Inventário do PR #16 permanece a referência para os demais controles. Cobertura funcional exaustiva dos botões pendente. |
+| PWA | Arranque a frio offline pendente | Manifesto presente. A referência não registra service worker. Dados locais são acessíveis numa página já aberta. |
+| Revisões volumosas | Regressão existente | CI inclui 30 mil ocorrências, recuperação, revisão e undo. Memória do agregado Chromium continua ponto de atenção. Nenhuma extrapolação para celular. |
+
+A rota de compatibilidade continua em uso até o titular confirmar o diagnóstico no navegador habitual. Para compartilhar o resultado, use apenas o texto de estado, sem ETags, nomes de conta, arquivos ou dados financeiros.
