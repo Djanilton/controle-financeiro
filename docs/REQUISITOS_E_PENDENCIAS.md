@@ -1,14 +1,14 @@
 # Requisitos e pendências — Controle Financeiro
 
-**Atualizado em:** 28/10/2026
+**Atualizado em:** 05/12/2026 (histórico preservado; verificar registros por data)
 
 **Aplicação principal:** [Djanilton/controle-financeiro](https://github.com/Djanilton/controle-financeiro)
 
 **Legado de referência:** [Djanilton/minha-obra-app](https://github.com/Djanilton/minha-obra-app)
 
-**Branch da implementação:** `fix/auditoria-motor-migracao`; **base desta auditoria:** `main` em `1a8a700`.
+**Referência histórica da auditoria de outubro:** branch `fix/auditoria-motor-migracao`; base `main` em `1a8a700`. **Versão verificada em 05/12/2026:** `main` em `ec57e6d` (PR #14 integrado).
 
-**Publicação:** deploy do GitHub Pages concluído com sucesso em 25/10/2026, pelo [PR #1](https://github.com/Djanilton/controle-financeiro/pull/1).
+**Publicação histórica:** deploy do GitHub Pages concluído com sucesso em 25/10/2026, pelo [PR #1](https://github.com/Djanilton/controle-financeiro/pull/1).
 
 **Commit publicado da implementação:** `c32c4bfb8181a3b675a2af257d0c26b7a8cd0a21`.
 
@@ -24,7 +24,7 @@
 
 A auditoria, as correções e a migração funcional identificada foram executadas e testadas localmente. Continuam pendentes: base financeira completa e saldos atuais, autenticação/permissões e gravações reais, abertura dos anexos, instalação/dispositivos físicos, aceite das diferenças e CRUD remoto do Minhas Finanças. A publicação técnica para conferência foi concluída; não encerra essas pendências. Não há evidência para declarar esses itens funcionais e externos concluídos.
 
-**A main do GitHub já contém a implementação e o acompanhamento, com publicação técnica confirmada pelo workflow.** A nova orientação do `AGENTS.md` foi preservada. O PR #1 foi mesclado e o deploy concluiu com sucesso. O teste HTTP direto a partir deste ambiente foi bloqueado pelo proxy; a conferência visual/funcional do usuário ainda não foi realizada.
+**Registro histórico de 25/10/2026 (não substitui os estados posteriores deste documento):** a main do GitHub já continha a implementação e o acompanhamento, com publicação técnica confirmada pelo workflow. A nova orientação do `AGENTS.md` foi preservada. O PR #1 foi mesclado e o deploy concluiu com sucesso. O teste HTTP direto a partir deste ambiente foi bloqueado pelo proxy; a conferência visual/funcional do usuário ainda não foi realizada.
 
 ## Objetivo e estados
 
