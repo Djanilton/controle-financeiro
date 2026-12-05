@@ -94,7 +94,12 @@ async function saveAppState({allowCreate=false}={}){
  const session=appWriteSession;
  if(!appWriteEnabled(session)||!appReady||appLoading||!appSync.dirty||!user)return;if(appVersionConflict)throw Error('Compare as versões da base privada antes de gravar.');if(reportBusy){if(session.review)throw Error('Aguarde a importação terminar antes de aplicar.');scheduleAppSave(session);return}
  if(appSyncTask)return appSyncTask;
- const assertWritable=()=>{if(!appWriteEnabled(session))throw Error('Autorização de gravação encerrada. Alterações locais preservadas.');};
+ const assertWritable=()=>{
+  if(!appWriteEnabled(session))throw Error('Autorização de gravação encerrada. Alterações locais preservadas.');
+  let persisted;
+  try{persisted=JSON.parse(localStorage.getItem(APP_SYNC_KEY)||'null')}catch(error){throw appStorageFailure(error)}
+  if(persisted?.reviewLocked&&!session.review)throw Error('Outra aba está revisando a base. Gravação bloqueada.');
+ };
  appSyncTask=(async()=>{const revision=appRevision,current=await appStateMetadata();if((current?.eTag||'')!==(appSync.etag||''))throw Error('Outra sessão alterou a base. Suas alterações locais foram preservadas; confira em Configurações.');
   if(!current&&!allowCreate)throw Error('Arquivo remoto ausente. A criação exige autorização explícita.');
   const folder=await constructionFolder(),prefix='/me/drive/items/'+encodeURIComponent(folder.id)+':/';
@@ -105,7 +110,7 @@ async function saveAppState({allowCreate=false}={}){
 }
 async function connectAppState(){try{if(appSyncTask)await appSyncTask;await readAppState({force:true})}catch(e){appSyncError(e)}}
 const stateLoginBefore=login;login=async function(){pauseAppWrites();pauseConstructionWrites();await stateLoginBefore();await connectAppState()};
-const stateInitBefore=init;init=async function(){pauseAppWrites();pauseConstructionWrites();await stateInitBefore();try{const journal=await dbGet('reconciliation-journal');if(journal&&journal.stage!=='complete'){appSync.reviewLocked=true;appConflictLocked=true;if(!globalThis.InvoiceReviewIntegrated?.active)saveSyncMeta();appSyncStatus='Conciliação interrompida. Gravação bloqueada. Exporte a cópia de recuperação e compare novamente antes de aplicar.'}}catch(error){appStorageFailure(error);appSync.reviewLocked=true;appConflictLocked=true}appSignature=appStateSignature();appReady=true;await connectAppState()};
+const stateInitBefore=init;init=async function(){pauseAppWrites();pauseConstructionWrites();await stateInitBefore();try{const journal=await dbGet('reconciliation-journal');if(journal&&journal.stage!=='complete'){appSync.reviewLocked=true;appConflictLocked=true;appSyncStatus='Conciliação interrompida. Gravação bloqueada. Exporte a cópia de recuperação e compare novamente antes de aplicar.'}}catch(error){appStorageFailure(error);appSync.reviewLocked=true;appConflictLocked=true}appSignature=appStateSignature();appReady=true;await connectAppState()};
 async function authorizeAppState(){
  if(globalThis.InvoiceReviewIntegrated?.active||appStorageUnsafe||appSync.reviewLocked||appConflictLocked)throw Error('Gravação bloqueada. Revise as cópias antes de sincronizar.');
  pauseAppWrites();

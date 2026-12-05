@@ -940,7 +940,7 @@ A rota de compatibilidade continua em uso até o titular confirmar o diagnóstic
 
 Branch `fix/cf-aud-rev001`, baseada em `1a4ed26`. [Issue #18](https://github.com/Djanilton/controle-financeiro/issues/18) · [Issue #19](https://github.com/Djanilton/controle-financeiro/issues/19)
 
-- A reconexão chamava o envio a partir da leitura quando encontrava pendências. A sessão agora começa com permissão operacional de leitura, mesmo quando o MSAL dispõe de conta e consentimento anteriores. A autorização explícita de sincronização tem validade na aba em memória. Toda gravação passa pela guarda novamente depois da aquisição assíncrona do token. Um envio já entregue ao Graph pode concluir, mas não autoriza novos pedidos.
+- A reconexão chamava o envio a partir da leitura quando encontrava pendências. A sessão agora começa com permissão operacional de leitura, mesmo quando o MSAL dispõe de conta e consentimento anteriores. A autorização explícita de sincronização tem validade na aba em memória. A guarda verifica também o bloqueio de revisão registrado por outra aba, inclusive depois da aquisição assíncrona do token. Um envio já entregue ao Graph pode concluir, mas não autoriza novos pedidos.
 - Cópia ausente, divergência, comparação cancelada, falha de armazenamento, autenticação cancelada e token indisponível preservam os dados e impedem o envio automático. ETag, backup condicional e diário de conciliação continuam em uso. A aplicação da proposta revisada exige consentimento próprio.
 - Construção, reparo de transferências e manutenção de registros foram incluídos na verificação da inicialização e reconexão. A leitura de relatórios solicita somente `Files.Read` e `User.Read`. As edições locais explícitas continuam disponíveis fora da conferência.
 

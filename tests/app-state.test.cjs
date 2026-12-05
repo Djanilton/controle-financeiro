@@ -38,7 +38,7 @@ async function reviewedHarness(options={}){const h=harness({remote:true,...optio
 for(const key of ['reconciliation-journal','main'])test('falha IndexedDB em '+key+' bloqueia aplicação sem envio',async()=>{const h=await reviewedHarness({failKey:key});await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/interrompida/);assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true)});
 test('falha localStorage antes da aplicação não envia',async()=>{const h=await reviewedHarness();h.ctx.localStorage.setItem=()=>{throw Error('quota')};await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx));assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true)});
 for(const mode of ['network','uncertain'])test('falha remota '+mode+' preserva bloqueio e proposta',async()=>{const h=await reviewedHarness(),original=h.ctx.authorizedWrite;h.ctx.authorizedWrite=async(...args)=>{if(args[0].includes('backup'))return original(...args);if(mode==='uncertain')await original(...args);throw Error('resposta perdida')};await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/interrompida/);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true);assert.equal(h.ctx.data.transactions.length,1);assert.notEqual(vm.runInContext('appSyncStatus',h.ctx),'Sincronizado com o OneDrive')});
-test('recarga com diário incompleto bloqueia sincronização automática',async()=>{const h=harness({remote:true,journal:{stage:'local-applied'}});await vm.runInContext('init()',h.ctx);assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true);assert.match(vm.runInContext('appSyncStatus',h.ctx),/interrompida/)});
+test('recarga com diário incompleto bloqueia sincronização automática',async()=>{const h=harness({remote:true,journal:{stage:'local-applied'}});await vm.runInContext('init()',h.ctx);assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true);assert.match(vm.runInContext('appSyncStatus',h.ctx),/interrompida/);assert.equal(h.store.size,0)});
 test('outra aba com bloqueio impede aplicação',async()=>{const h=await reviewedHarness();h.ctx.navigator.locks.request=async(_,o,fn)=>fn(null);await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/Outra aba/);assert.equal(h.writes.length,0)});
 test('aplicação aprovada não duplica e não pode ser repetida sem revisão',async()=>{const h=await reviewedHarness();await vm.runInContext('applyReviewedBase()',h.ctx);assert.equal(h.ctx.data.transactions.length,1);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),false);await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/Compare/);assert.equal(h.writes.filter(x=>!x.p.includes('backup')).length,1)});
 
@@ -141,4 +141,18 @@ test('autorização cancelada mantém somente leitura e não é compartilhada co
  assert.equal(first.writes.length,2);
  assert.deepEqual(second.writes,[]);
  assert.equal(vm.runInContext('appWriteEnabled()',second.ctx),false);
+});
+
+test('uma revisão iniciada em outra aba bloqueia a aba operacional antes do backup',async()=>{
+ const editing=harness({remote:true}),review=harness({remote:true});
+ editing.ctx.data={transactions:[],sources:[]};
+ review.ctx.localStorage=editing.ctx.localStorage;
+ await vm.runInContext('init()',editing.ctx);
+ await vm.runInContext('authorizeAppState()',editing.ctx);
+ await vm.runInContext('data.transactions[0].amount=91;dbSet("main",data)',editing.ctx);
+ vm.runInContext("appSync.reviewLocked=true;appSync.dirty=true;saveSyncMeta()",review.ctx);
+ await assert.rejects(vm.runInContext('saveAppState()',editing.ctx),/Outra aba está revisando/);
+ assert.deepEqual(editing.writes,[]);
+ assert.equal(editing.ctx.data.transactions[0].amount,91);
+ assert.equal(vm.runInContext('appWriteEnabled()',editing.ctx),false);
 });
