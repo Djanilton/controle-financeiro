@@ -935,3 +935,13 @@ Validação local registrada em 16/11: suíte completa com 558 testes Node/Pytho
 | Revisões volumosas | Regressão existente | CI inclui 30 mil ocorrências, recuperação, revisão e undo. Memória do agregado Chromium continua ponto de atenção. Nenhuma extrapolação para celular. |
 
 A rota de compatibilidade continua em uso até o titular confirmar o diagnóstico no navegador habitual. Para compartilhar o resultado, use apenas o texto de estado, sem ETags, nomes de conta, arquivos ou dados financeiros.
+
+
+## 05/12/2026 — CF-GOV-REV001: revisões, auditoria e continuidade
+
+**CF-GOV-01 — Processo de desenvolvimento com economia de Codex.**
+- **Status:** documentado no PR de governança; entrada na main e testes de documentação **ainda não confirmados** nesta revisão. Nenhum motor financeiro, fluxo de autenticação, base ou tela foi alterado por este item.
+- **Regra aprovada:** consultar HEAD e decisões atuais, preservar IDs, distinguir implementação de integração/CI/homologação, buscar e verificar artefatos de auditoria GitHub Actions, testar em cópias isoladas, reaproveitar testes aprovados e delegar ao Codex apenas alterações de código necessárias.
+- **Evidência/arquivos:** AGENTS.md; docs/PROCESSO_REVISOES_AUDITORIAS_CONTINUIDADE.md; docs/AUDITORIA_AUTOMATICA.md; workflows existentes de CI e artefatos.
+- **Continuidade:** arquivo canônico CONTINUIDADE_CONTROLE_FINANCEIRO_ATUAL.md deve existir **somente em fonte privada** do Projeto ChatGPT ou OneDrive autorizado. Não armazenar cópias pessoais neste repositório público.
+- **Próximo passo:** conferir diff/CI, obter autorização de merge do PR documental; ao retomar análise, verificar novamente HEAD e as pendências ativas. Evitar novo prompt Codex para procedimento documental já implementado aqui.
