@@ -76,7 +76,7 @@ Valores históricos ou planilhas antigas não substituem parâmetros atuais. Se 
 
 ## 6. Economia de Codex
 
-ChatGPT faz primeiro, quando autorizado: leitura GitHub/SharePoint, auditoria, pesquisa, comparação, planilhas, cálculos, simulações, validação de dados, testes reversíveis, documentação e continuidade. Reservar Codex para implementação/refatoração integrada e testes impossíveis ou pouco econômicos aqui.
+ChatGPT faz primeiro, quando autorizado: leitura GitHub/SharePoint, auditoria, pesquisa, comparação, planilhas, cálculos, simulações, validação de dados, testes reversíveis, documentação e continuidade. Também pode **implementar correções pequenas e delimitadas diretamente em branch/PR pelo conector GitHub**, quando houver autorização, teste dirigido e rollback simples; não limitar ChatGPT artificialmente apenas a leitura. Reservar Codex para implementação/refatoração integrada de maior porte e testes impossíveis ou pouco econômicos aqui.
 
 Antes de delegar: verificar HEAD, histórico do prompt anterior, código e consumidores, itens protegidos, causa reproduzida, alternativas e menor delta. Quando houver ambiguidade material em arquitetura, modelo, identidade monetária, contrato ou regras, apresentar opções e aguardar decisão. Caso contrário, executar autonomamente etapas seguras e não bloquear trabalhos independentes.
 
