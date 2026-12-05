@@ -905,3 +905,11 @@ Validação local registrada em 16/11: suíte completa com 558 testes Node/Pytho
 - `tools/package_audit.py` seleciona somente arquivos Git permitidos, exclui documentos/JSON/CSV/PDF financeiros, dados privados, credenciais e diretórios locais; inclui `audit-manifest.json` com hashes SHA-256, ZIP com checksum externo e extração verificada.
 - O job reexecuta os testes Node no pacote isoladamente extraído. Nenhum conector OneDrive/MCP real ou ambiente financeiro é utilizado. Tests gráficos independentes e homologação real continuam pendentes desta entrega.
 - Roteiro e limitações: [Auditoria automática](AUDITORIA_AUTOMATICA.md). O teste independente de integridade confirmou CRC, SHA-256 e ausência de documentos financeiros no pacote. O navegador local permaneceu bloqueado por política do ambiente; auditoria visual independente não foi declarada concluída.
+
+
+## 05/12/2026 — Consolidação do plano de migração das bases privadas
+
+- **Documentado; execução bloqueada por autorização e validação externa.** Plano anteriormente isolado no PR #10 foi reestruturado como [PLANO_MIGRACAO_JSONS.md](PLANO_MIGRACAO_JSONS.md) partindo da `main` corrente; não integra código legado nem habilita transporte operacional.
+- Estado verificado do código: `app-state.js` e `construction-host.js` continuam com rota legada ativa; `private-cutover-core.js` e `private-graph-transport.js` permanecem preparatórios, com testes sintéticos, não instanciados como migração real.
+- Inventário somente de metadados da pasta operacional e da raiz de fontes feita fora do repositório; informações privadas e IDs não publicados. **Não** declarar base remota atualizada com o dispositivo sem comparar pendências locais, origem e ETags.
+- Falta: comprovar backups privados, integridade, duas sessões/gravadores, esquema real, rota/destino, rollback e autorização explícita antes de mudar a base ativa. Não criar destinos ou mover arquivos automaticamente nesta alteração.
