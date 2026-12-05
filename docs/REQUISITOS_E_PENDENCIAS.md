@@ -897,3 +897,11 @@ Validação local final do fechamento: **529 testes Node** (incluindo verificado
 Revisão final: identidade local/remota repetida não é desempatada por categoria/notas; metadados originais adulterados e grupos parciais bloqueiam. Ordem de propriedades e roundtrip JSON não mudam a soma. Validação direcionada cobre 38 testes do normalizador/legado; suíte completa Node/Python e 30 roteiros Chromium executados, com resultados finais e CI registrados no PR antes do merge.
 
 Validação local registrada em 16/11: suíte completa com 558 testes Node/Python aprovada; após revisão de tipagem de IDs, 38 testes direcionados aprovados. O CI do SHA final inclui os dois casos novos de tipagem e todos os 30 roteiros Chromium. Não foram incluídos dados/capturas reais nem alterados os PRs #10/#11.
+
+
+## 05/12/2026 — Artefato de fonte para auditoria independente
+
+- **Status: implementado nesta branch; execução e publicação na main ainda não verificadas.** Novo workflow `.github/workflows/artefatos-auditoria.yml` prepara ZIP de fontes públicas por commit em PR, push na main e execução manual; não altera dados ou motores financeiros.
+- `tools/package_audit.py` seleciona somente arquivos Git permitidos, exclui documentos/JSON/CSV/PDF financeiros, dados privados, credenciais e diretórios locais; inclui `audit-manifest.json` com hashes SHA-256, ZIP com checksum externo e extração verificada.
+- O job reexecuta os testes Node no pacote isoladamente extraído. Nenhum conector OneDrive/MCP real ou ambiente financeiro é utilizado. Tests gráficos independentes e homologação real continuam pendentes desta entrega.
+- Roteiro e limitações: [Auditoria automática](AUDITORIA_AUTOMATICA.md). **Não declarar ZIP válido ou CI concluído até a execução do workflow no GitHub.**
