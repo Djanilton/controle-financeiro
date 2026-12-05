@@ -1,0 +1,67 @@
+name: Gerar fonte para auditoria independente
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fonte-auditavel:
+    # Não empacotar alterações enviadas de forks externos.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Obter commit exato
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Empacotar somente fontes públicas e verificar hashes
+        id: bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/package_audit.py --output-dir dist --extract-to "$RUNNER_TEMP/cf-audit-source"
+          echo "### Pacote de auditoria independente" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Commit: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Inclui apenas arquivos públicos rastreados e permitidos, com manifesto SHA-256." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Nenhuma base privada, extrato, planilha, PDF, token ou credencial incluídos." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Executar regressão Node no pacote extraído, sem bases privadas
+        shell: bash
+        env:
+          CI: "true"
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cf-audit-source"
+          node --check app.js
+          node --test --test-isolation=none tests/*.test.cjs
+
+      - name: Disponibilizar ZIP, manifesto interno e checksum externo
+        if: always() && steps.bundle.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: auditoria-fonte-${{ github.sha }}
+          path: |
+            dist/auditoria-fonte-*.zip
+            dist/auditoria-fonte-*.sha256
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
