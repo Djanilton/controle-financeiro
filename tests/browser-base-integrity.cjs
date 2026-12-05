@@ -21,7 +21,8 @@ function serve(req,res){
  try{
   browser=await chromium.launch(launchOptions());
   for(const width of [1440,390]){
-   const page=await browser.newPage({viewport:{width,height:900}});
+   const context=await browser.newContext({viewport:{width,height:900}});
+   const page=await context.newPage();
    const origin='http://127.0.0.1:'+server.address().port,requests=[],errors=[];
    page.on('pageerror',error=>errors.push(error.message));
    await page.route('**/*',route=>{
@@ -82,7 +83,7 @@ function serve(req,res){
     await cold.close();
    }
    await page.context().setOffline(false);
-   await page.close();
+   await context.close();
   }
   console.log('Diagnóstico em desktop/mobile: botão acionado, metadados GET, ausência, ETag divergente, backup inválido e sessão expirada. Base/Storage preservados. Página aberta continua offline. Arranque a frio offline ausente.');
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}

@@ -8,7 +8,10 @@ let appStorageUnsafe=false, appLocalSavedAt=null, appVersionConflict=false;
 function appStorageFailure(error){appStorageUnsafe=true;appSyncStatus='Falha no armazenamento local. Alterações podem ser perdidas ao fechar o navegador. Exporte uma cópia antes de fechar.';toast(appSyncStatus);return error}
 function saveSyncMeta(){try{localStorage.setItem(APP_SYNC_KEY,JSON.stringify(appSync))}catch(error){throw appStorageFailure(error)}}
 addEventListener('beforeunload',event=>{if(appStorageUnsafe){event.preventDefault();event.returnValue=''}});
-function hasAppData(){return !!(data.transactions?.length||data.sources?.length||data.payroll?.baseline?.length||data.payroll?.documents?.length||manual.transactions?.length)}
+function hasAppData(){return Object.values(data).some(value=>Array.isArray(value)&&value.length>0)||
+ !!(data.payroll?.baseline?.length||data.payroll?.documents?.length||
+    Object.values(data.sourceTables||{}).some(rows=>Array.isArray(rows)&&rows.length>0)||
+    Object.values(manual).some(rows=>Array.isArray(rows)&&rows.length>0))}
 function appChanged(){if(globalThis.InvoiceReviewIntegrated?.active)return;if(!appReady||appLoading)return;const signature=appStateSignature();if(signature===appSignature)return;appSignature=signature;appRevision++;appSync.dirty=true;saveSyncMeta();clearTimeout(appSaveTimer);if(user)appSaveTimer=setTimeout(()=>saveAppState().catch(appSyncError),3500)}
 function appSyncError(e){if(appStorageUnsafe){toast(appSyncStatus);return}const status=e.message||String(e);if(appSyncStatus!==status){appSyncStatus=status;toast(status)}}
 const appDbBefore=dbSet;dbSet=async function(key,value){if(key==='main')appChanged();try{await appDbBefore(key,value);if(key==='main')appLocalSavedAt=new Date().toISOString()}catch(error){throw appStorageFailure(error)}};
@@ -35,9 +38,10 @@ async function downloadAppState(item){
 function validateAppState(value){if(![undefined,1].includes(value?.schema)||!value?.data||!Array.isArray(value.data.transactions)||!Array.isArray(value.data.sources)||!value.manual||!Array.isArray(value.manual.transactions))throw Error('Base privada do aplicativo inválida. Os dados deste dispositivo foram preservados.');return {...value,schema:1}}
 async function readAppStorageStamp(){
  const saved=await dbGet('main');
+ const manualRaw=localStorage.getItem('controle-financeiro-lancamentos-v1');
  return {
-  hasMain:saved!=null,
-  signature:JSON.stringify([saved??null,localStorage.getItem('controle-financeiro-lancamentos-v1'),localStorage.getItem(APP_SYNC_KEY)])
+  hasMain:saved!=null||manualRaw!==null,
+  signature:JSON.stringify([saved??null,manualRaw,localStorage.getItem(APP_SYNC_KEY)])
  };
 }
 async function readAppState({force=false}={}){
