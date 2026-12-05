@@ -70,13 +70,13 @@ O projeto é estático e não exige instalação. Sirva a pasta por HTTP para te
 node --test tests/core.test.cjs tests/unification.test.cjs tests/construction-host.test.cjs
 ```
 
-O GitHub Actions publica o conteúdo no GitHub Pages a cada atualização da branch `main`.
+O GitHub Pages publica pela integração nativa a partir da raiz da branch `main`. Os workflows de Pull Request validam e empacotam a fonte para auditoria.
 
 ## Configurações
 
 Sincronizações reúne sessão Microsoft, autorização da base privada, construção e diagnóstico de conflitos. Importações reúne novos relatórios, caminhos de origem, histórico e cópias recuperáveis; links antigos de importação continuam funcionando. A configuração do Client ID é avançada e não é repetida nos formulários de caminhos. A limpeza removeu apenas controles duplicados da interface, não registros ou backups.
 
-A inicialização Microsoft é compartilhada entre chamadas simultâneas, restaura a conta ativa/em cache e atualiza o indicador também nas telas Construção e Contracheques. A base privada é sincronizada ao entrar; documentos de origem não são importados automaticamente. Sem sessão autorizada, ou se a Microsoft exigir nova autenticação/permissão, a ação Entrar/Autorizar continua necessária.
+A inicialização Microsoft é compartilhada entre chamadas simultâneas, restaura a conta ativa/em cache e atualiza o indicador também nas telas Construção e Contracheques. A abertura e a reconexão podem consultar uma cópia da nuvem sem substituir a base local. Em Configurações → Sincronizações, **Autorizar e sincronizar** habilita o envio automático da base privada nesta sessão. A construção tem autorização própria. Abertura, reconexão e entrada na conferência encerram essas autorizações. Documentos de origem são importados por ação explícita.
 
 ### Recuperação do mapeamento de transferências
 

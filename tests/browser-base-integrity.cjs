@@ -14,6 +14,93 @@ function serve(req,res){
  fs.createReadStream(file).pipe(res);
 }
 
+
+async function verifyCachedReconnection(browser,origin,width){
+ const context=await browser.newContext({viewport:{width,height:900}}),page=await context.newPage();
+ const requests=[],errors=[];
+ const original={transactions:[{id:'synthetic-local',unknown:{retained:true}}],sources:[]};
+ const manual={transactions:[{id:'synthetic-manual'}],loans:[],investments:[]};
+ const cloud=JSON.stringify({schema:1,data:{transactions:[{id:'synthetic-cloud'}],sources:[]},manual});
+ page.on('pageerror',error=>errors.push(error.message));
+ await context.route('**/*',route=>{
+  const request=route.request(),url=new URL(request.url());
+  if(url.origin===origin){
+   if(url.pathname==='/reconnect-fixture')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Fixture</title>'});
+   if(url.pathname.endsWith('/msal-browser.min.js'))return route.fulfill({contentType:'application/javascript',body:
+    `window.msal={PublicClientApplication:class{async initialize(){}async handleRedirectPromise(){}getAllAccounts(){return [{username:'synthetic@example.test'}]}setActiveAccount(){}async acquireTokenSilent(r){window.scopes.push(r.scopes);return {accessToken:'synthetic-only',scopes:['Files.Read','Files.ReadWrite']}}}};`});
+   return route.continue();
+  }
+  requests.push(request.method());
+  if(request.method()!=='GET')return route.abort();
+  if(url.hostname==='synthetic-download.test')return route.fulfill({body:cloud});
+  if(url.hostname==='graph.microsoft.com'&&url.pathname.endsWith('controle-financeiro-app.json'))
+   return route.fulfill({json:{id:'synthetic-item',eTag:'synthetic-version','@microsoft.graph.downloadUrl':'https://synthetic-download.test/base'}});
+  return route.fulfill({status:404});
+ });
+ try{
+  console.log('Reconexão sintética',width);
+  await page.goto(origin+'/reconnect-fixture');
+  await page.evaluate(async({original,manual})=>{
+   localStorage.setItem('controle-financeiro-lancamentos-v1',JSON.stringify(manual));
+   localStorage.setItem('controle-financeiro-sync-v1',JSON.stringify({etag:'synthetic-version',dirty:true}));
+   localStorage.setItem('controle-financeiro-preferencias-v1',JSON.stringify({clientId:'synthetic-client'}));
+   await new Promise((resolve,reject)=>{
+    const request=indexedDB.open('controle-financeiro',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('data');
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+     const db=request.result,tx=db.transaction('data','readwrite');
+     tx.objectStore('data').put(original,'main');
+     tx.objectStore('data').put({synthetic:'preserve'},'before-cloud-sync');
+     tx.oncomplete=()=>{db.close();resolve()};
+     tx.onerror=()=>reject(tx.error);
+    };
+   });
+  },{original,manual});
+  // Install before navigating so bootstrap mutations cannot go unnoticed.
+  await page.addInitScript(()=>{
+   window.auditWrites=[];window.scopes=[];
+   for(const name of ['put','add','delete','clear']){
+    const old=IDBObjectStore.prototype[name];
+    IDBObjectStore.prototype[name]=function(...args){
+     if(this.transaction.db.name==='controle-financeiro')auditWrites.push(name);
+     return old.apply(this,args);
+    };
+   }
+   for(const name of ['setItem','removeItem','clear']){
+    const old=Storage.prototype[name];
+    Storage.prototype[name]=function(key,...args){
+     if(name==='clear'||/controle-financeiro-(lancamentos|sync|saldos-obra|construcao)/.test(key))auditWrites.push(name);
+     return old.apply(this,arguments);
+    };
+   }
+  });
+  await page.clock.install();
+  await page.goto(origin+'/?area=settings');
+  await page.waitForFunction(()=>globalThis.readBaseIntegrity&&appReady&&!invoiceIntegratedInitializing);
+  await page.evaluate(async()=>{
+   await login();await connectAppState();
+   dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.fastForward(130000);
+  assert.ok(requests.length>0,JSON.stringify(await page.evaluate(()=>({account:!!user,client:!!settings.clientId,auth:!!auth,status:appSyncStatus,scopes}))));
+  assert.ok(requests.every(method=>method==='GET'));
+  assert.deepEqual(await page.evaluate(()=>scopes.flat()),await page.evaluate(()=>scopes.flat().filter(s=>s==='User.Read'||s==='Files.Read')));
+  const state=await page.evaluate(async()=>({main:await dbGet('main'),backup:await dbGet('before-cloud-sync'),manual:JSON.parse(localStorage.getItem('controle-financeiro-lancamentos-v1')),writes:auditWrites,authorized:appWriteEnabled()}));
+  assert.deepEqual(state,{main:original,backup:{synthetic:'preserve'},manual,writes:[],authorized:false});
+  assert.deepEqual(errors,[]);
+  await page.locator('[data-settings-section="sync"]').click();
+  const captures=path.join(root,'artifacts','ui-audit');
+  fs.mkdirSync(captures,{recursive:true});
+  await page.screenshot({path:path.join(captures,'reconexao-leitura-'+width+'.png'),fullPage:true,animations:'disabled'});
+  await page.locator('[data-settings-section="imports"]').click();
+  const [download]=await Promise.all([page.waitForEvent('download',{timeout:10000}),page.locator('#exportAppState').click({timeout:8000})]);
+  assert.equal(download.suggestedFilename(),'controle-financeiro-backup.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(await download.path(),'utf8')).data.transactions,original.transactions);
+  console.log('Reconexão com conta em cache e exportação sintética aprovadas:',width);
+ }finally{await context.close()}
+}
+
 (async()=>{
  const server=http.createServer(serve);
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -84,6 +171,7 @@ function serve(req,res){
    }
    await page.context().setOffline(false);
    await context.close();
+   await verifyCachedReconnection(browser,origin,width);
   }
   console.log('Diagnóstico em desktop/mobile: botão acionado, metadados GET, ausência, ETag divergente, backup inválido e sessão expirada. Base/Storage preservados. Página aberta continua offline. Arranque a frio offline ausente.');
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}

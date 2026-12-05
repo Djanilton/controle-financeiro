@@ -6,7 +6,7 @@ NAV.splice(NAV.findIndex(x=>x[0]==='construction'),0,['payroll','▥','Contrache
 const PAYROLL_DEFAULTS={reportsFolder:'',payrollWorkbook:'',payrollFolder:'',investmentReportsFolder:''};
 settings={...PAYROLL_DEFAULTS,...settings};
 if(Core.normalize(settings.reportsFolder)==='extratos'){settings.reportsFolder=PAYROLL_DEFAULTS.reportsFolder;saveSettings()}
-const reportTokenBefore=token;token=async function(silent=false){await readyAuth();if(user){for(const scopes of [['User.Read','Files.ReadWrite'],['User.Read','Files.Read']])try{return (await auth.acquireTokenSilent({account:user,scopes})).accessToken}catch{}}if(!silent)return reportTokenBefore();if(!user)throw Error('Entre com Microsoft para ler os relatórios.');throw Error('Não foi possível renovar o acesso ao OneDrive em segundo plano. Use Verificar conexão Microsoft. Os dados anteriores estão preservados.');};
+const reportTokenBefore=token;token=async function(silent=false){await readyAuth();if(user){try{return (await auth.acquireTokenSilent({account:user,scopes:['User.Read','Files.Read']})).accessToken}catch{}}if(!silent)return reportTokenBefore();if(!user)throw Error('Entre com Microsoft para ler os relatórios.');throw Error('Não foi possível renovar o acesso ao OneDrive em segundo plano. Use Verificar conexão Microsoft. Os dados anteriores estão preservados.');};
 let payrollFilters=loadJson('controle-contracheques-filtros',{from:yearStart.slice(0,7),to:today.slice(0,7),description:'',type:'',phase:''}),reportBusy=false,reportLast=0,pdfReader;
 function payrollStore(){return data.payroll??={baseline:[],documents:[],checks:[]}}
 function payrollRows(){const p=payrollStore();return PayrollCore.monthly(p.baseline||[],p.documents||[])}
