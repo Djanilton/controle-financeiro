@@ -901,7 +901,7 @@ Validação local registrada em 16/11: suíte completa com 558 testes Node/Pytho
 
 ## 05/12/2026 — Artefato de fonte para auditoria independente
 
-- **Status: implementado nesta branch; execução e publicação na main ainda não verificadas.** Novo workflow `.github/workflows/artefatos-auditoria.yml` prepara ZIP de fontes públicas por commit em PR, push na main e execução manual; não altera dados ou motores financeiros.
+- **Status: implementado e validado no PR #14; ativação na main ainda pendente.** O workflow de auditoria passou no [run 47566779696](https://github.com/Djanilton/controle-financeiro/actions/runs/47566779696): ZIP extraído e verificado, 253 arquivos públicos, 560 testes Node aprovados no pacote. Novo workflow `.github/workflows/artefatos-auditoria.yml` prepara ZIP de fontes públicas por commit em PR, push na main e execução manual; não altera dados ou motores financeiros.
 - `tools/package_audit.py` seleciona somente arquivos Git permitidos, exclui documentos/JSON/CSV/PDF financeiros, dados privados, credenciais e diretórios locais; inclui `audit-manifest.json` com hashes SHA-256, ZIP com checksum externo e extração verificada.
 - O job reexecuta os testes Node no pacote isoladamente extraído. Nenhum conector OneDrive/MCP real ou ambiente financeiro é utilizado. Tests gráficos independentes e homologação real continuam pendentes desta entrega.
-- Roteiro e limitações: [Auditoria automática](AUDITORIA_AUTOMATICA.md). **Não declarar ZIP válido ou CI concluído até a execução do workflow no GitHub.**
+- Roteiro e limitações: [Auditoria automática](AUDITORIA_AUTOMATICA.md). O teste independente de integridade confirmou CRC, SHA-256 e ausência de documentos financeiros no pacote. O navegador local permaneceu bloqueado por política do ambiente; auditoria visual independente não foi declarada concluída.
