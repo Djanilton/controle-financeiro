@@ -14,6 +14,9 @@ function invoiceAttach(){
  $('invoiceExportConsent')?.addEventListener('change',e=>{$('invoiceExport').disabled=!e.target.checked});
  $('invoiceExport')?.addEventListener('click',()=>{if(!$('invoiceExportConsent').checked||!invoiceWorkspace.report)return;const blob=new Blob([JSON.stringify({...invoiceWorkspace.report,tracking:typeof invoiceCurrentTracking==='function'?invoiceCurrentTracking():null},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='conciliacao-fatura-privada.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
 }
+function normalizeInvoiceApplication(value,options){
+ return value?.schema==='card-invoice-capture-v1'?CardInvoice.fromCapture(value,options.captureMapping):value;
+}
 async function invoiceCompareFiles(){
  const s=invoiceWorkspace;if(s.busy)return;s.busy=true;s.report=null;
  const bankFile=$('invoiceBankFile').files[0],appFile=$('invoiceAppFile').files[0],consent=$('invoiceConsent').checked;
@@ -32,7 +35,7 @@ async function invoiceCompareFiles(){
   else if(ext==='xlsx'){const bytes=await bankFile.arrayBuffer(),documentHash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join(''),book=XLSX.read(bytes,{type:'array',cellDates:false});if(book.SheetNames.length!==1)throw Error('WORKSHEET_AMBIGUOUS');const table=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,raw:true,defval:null});bank=options.itauScopeReviewed===true?CardInvoiceItau.fromTable(table,{...options,documentHash,scopeReviewed:true,date1904:book.Workbook?.WBProps?.date1904===true}):CardInvoice.fromTable(table,options)}
   else throw Error('FILE_FORMAT_UNSUPPORTED');
   if(f.payable){if(bank.declaredPayableMinor!==undefined&&bank.declaredPayableMinor!==null&&bank.declaredPayableMinor!==options.declaredPayableMinor)throw Error('PAYABLE_CONTRADICTORY');bank={...bank,declaredPayableMinor:options.declaredPayableMinor}}
-  let app=JSON.parse(await appFile.text());if(app.schema==='card-invoice-capture-v1')app=CardInvoice.fromCapture(app,options.captureMapping);
+  const app=normalizeInvoiceApplication(JSON.parse(await appFile.text()),options);
   for(const packet of [bank,app])if(packet.cardId!==f.cardId||packet.invoiceMonth!==f.month||packet.currency!==f.currency)throw Error('SELECTED_SCOPE_MISMATCH');
   s.report=CardInvoiceExtras.recurring(CardInvoice.reconcile(bank,app),options.recurringAliases||[]);s.bank=bank;s.application=app;s.message='Comparação local concluída. Revise correspondências, fontes incompletas e diferenças. Nenhuma aplicação.';
  }catch(error){s.message='Leitura interrompida com segurança: '+(/^[A-Z_]+$/.test(error.message)?error.message:'INVALID_LOCAL_SOURCE')+'. Nenhum dado alterado.'}finally{s.busy=false;render()}

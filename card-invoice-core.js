@@ -122,8 +122,23 @@ function ofx(input,options){
  return {id:tag(t,'FITID'),description:tag(t,'NAME')||tag(t,'MEMO'),processingDate:posting||raw,amountMinor:signed===null?tag(t,'TRNAMT'):signed,kind,cardId:options.cardId,invoiceMonth:options.invoiceMonth,sourceFields:{TRNTYPE:type,DTPOSTED:raw,TRNAMT:tag(t,'TRNAMT'),FITID:tag(t,'FITID'),MEMO:tag(t,'MEMO')}}});
  return {schema:SCHEMA,side:'bank',cardId:options.cardId,invoiceMonth:options.invoiceMonth,currency:options.currency,scale:2,amountSemantics:'signed-invoice-minor',control:options.control??null,declaredPayableMinor:options.declaredPayableMinor??null,closingDate:options.closingDate??null,invoiceDueDate:options.invoiceDueDate??null,rows};
 }
+const invoiceCaptureLayout={reviewed:true,itemsPath:'data.items',paginationPath:'data.pagination',amountSemantics:'signed-invoice-minor',fields:{id:'id',description:'description',dueDate:'dueDate'}};
+function captureAmount(item,mapped,capture){
+ if(!own(item,'amount')&&!own(item,'monetaryProjection'))return mapped;
+ if(capture.currency!=='BRL'||capture.scale!==2)throw Error('CAPTURE_MONEY_SCOPE_UNCONFIRMED');
+ if(own(item,'monetaryStatus')&&(typeof item.monetaryStatus==='string'?item.monetaryStatus:item.monetaryStatus?.status)!=='confirmed')throw Error('CAPTURE_MONETARY_STATUS_UNCONFIRMED');
+ const original=item.amount,amount=typeof original==='number'?minor(original):null;
+ if(original!=null&&amount===null)throw Error('CAPTURE_AMOUNT_INVALID');
+ if(mapped!==undefined&&mapped!==original&&mapped!==amount)throw Error('CAPTURE_AMOUNT_CONTRADICTORY');
+ if(own(item,'monetaryProjection')){
+  const projection=item.monetaryProjection;
+  if(!projection||projection.status!=='confirmed'||projection.pendingReason!==null||projection.baseCurrency!==capture.currency||projection.baseScale!==capture.scale||
+   typeof projection.equivalentMinor!=='string'||amount===null||minor(projection.equivalentMinor,'minor')!==amount)throw Error('CAPTURE_MONETARY_PROJECTION_CONTRADICTORY');
+ }
+ return amount===null?original:amount;
+}
 // Only inspect already-captured responses. Never invoke tools or derive undocumented output paths.
-function fromCapture(capture,mapping){
+function fromCapture(capture,mapping=invoiceCaptureLayout){
  noSecrets(capture);
  if(capture?.schema!=='card-invoice-capture-v1'||!Array.isArray(capture.pages)||!capture.pages.length||capture.pages.length>1000||!text(capture.profileId)||!text(capture.remoteCardId)||!text(capture.cardId)||!month(capture.invoiceMonth)||mapping?.reviewed!==true)throw Error('CAPTURE_MAPPING_REQUIRED');
  const read=(o,path)=>{if(typeof path!=='string'||!path||path.split('.').some(k=>['__proto__','prototype','constructor'].includes(k)))throw Error('MAPPING_PATH_INVALID');return path.split('.').reduce((v,k)=>v&&typeof v==='object'&&own(v,k)?v[k]:undefined,o)};
@@ -131,11 +146,27 @@ function fromCapture(capture,mapping){
  const rows=[],evidence=[],seen=new Set();let next=0,finished=false,total=null;
  for(const p of capture.pages){const req=p.request;if(req?.arguments&&Object.keys(req.arguments).some(k=>!['cardId','profileId','month','limit','offset'].includes(k)))throw Error('CAPTURE_REQUEST_INVALID');if(finished||req?.name!=='get_credit_card_transactions'||req.arguments?.cardId!==capture.remoteCardId||req.arguments?.profileId!==capture.profileId||req.arguments?.month!==capture.invoiceMonth||req.arguments?.offset!==next||!Number.isInteger(req.arguments.limit)||req.arguments.limit<1||req.arguments.limit>200)throw Error('CAPTURE_REQUEST_INVALID');
   let payload=p.response?.structuredContent;const textsPresent=p.response?.content?.filter(c=>c.type==='text')||[];if(payload&&textsPresent.length){if(textsPresent.length!==1)throw Error('CAPTURE_ENVELOPES_CONTRADICTORY');let textual;try{textual=JSON.parse(textsPresent[0].text)}catch{throw Error('CAPTURE_RESPONSE_INVALID')}if(stable(payload)!==stable(textual))throw Error('CAPTURE_ENVELOPES_CONTRADICTORY')}if(!payload){const texts=p.response?.content?.filter(c=>c.type==='text')||[];if(texts.length!==1)throw Error('CAPTURE_RESPONSE_INVALID');try{payload=JSON.parse(texts[0].text)}catch{throw Error('CAPTURE_RESPONSE_INVALID')}}
-  if(p.response?.isError||p.response?.error||payload?.success===false||payload?.error)throw Error('CAPTURE_TOOL_ERROR');
-  const items=read(payload,mapping.itemsPath);if(!Array.isArray(items)||items.length>req.arguments.limit)throw Error('CAPTURE_ITEMS_INVALID');
-  for(const item of items){const r={sourceFields:copy(item),cardId:capture.cardId,invoiceMonth:capture.invoiceMonth};for(const [field,path] of Object.entries(mapping.fields||{})){if(field==='dueDate'&&(typeof path!=='string'||path.split('.').at(-1)!=='dueDate'))throw Error('DUE_DATE_MAPPING_UNCONFIRMED');if(['__proto__','prototype','constructor','sourceFields','cardId'].includes(field))throw Error('MAPPING_PATH_INVALID');const v=read(item,path);if(v!==undefined)r[field]=copy(v)}if(own(item,'id')&&r.id!==item.id)throw Error('CAPTURE_ID_MAPPING_DIVERGENT');for(const f of ['type','occurrenceMonth','splitId','originId'])if(own(item,f)&&own(r,f)&&stable(item[f])!==stable(r[f]))throw Error('CAPTURE_IDENTITY_MAPPING_DIVERGENT');const key=remoteOccurrenceKey(capture.profileId,{...item,id:r.id})||r.id;if(!text(r.id)||seen.has(key))throw Error('CAPTURE_ID_INVALID');seen.add(key);for(const field of ['type','occurrenceMonth','originId','splitId','installmentNumber','installmentsCount'])if(own(item,field)&&!own(r,field))r[field]=copy(item[field]);rows.push(r)}
-  const pagination=mapping.paginationPath?read(payload,mapping.paginationPath):undefined;
-  if(pagination!==undefined){if(!pagination||typeof pagination.hasMore!=='boolean')throw Error('PAGINATION_INVALID');if(own(pagination,'totalCount')){if(!Number.isSafeInteger(pagination.totalCount)||pagination.totalCount<rows.length||total!==null&&total!==pagination.totalCount)throw Error('PAGINATION_CONTRADICTORY');total=pagination.totalCount}if(own(pagination,'offset')&&pagination.offset!==req.arguments.offset)throw Error('PAGINATION_CONTRADICTORY');if(pagination.hasMore){if(!Number.isInteger(pagination.nextOffset)||pagination.nextOffset!==next+items.length||!items.length)throw Error('PAGINATION_INVALID');next=pagination.nextOffset}else{if(total!==null&&total!==rows.length)throw Error('PAGINATION_CONTRADICTORY');finished=true}}
+  noSecrets(payload);
+  if(own(p.response,'result'))throw Error('CAPTURE_WRAPPER_UNSUPPORTED');
+  const wrapped=own(payload,'result'),body=wrapped?payload.result:payload;
+  if(!body||typeof body!=='object'||Array.isArray(body)||wrapped&&(own(body,'result')||['data','items','pagination'].some(key=>own(payload,key))))throw Error('CAPTURE_WRAPPER_UNSUPPORTED');
+  if(p.response?.isError||p.response?.error||payload?.success===false||payload?.error||body.success===false||body.error)throw Error('CAPTURE_TOOL_ERROR');
+  for(const value of wrapped?[payload,body]:[body]){
+   const scopes=[value,value.data,value.metadata,value.metadata?.criteria,value.data?.metadata,value.data?.metadata?.criteria];
+   for(const scope of scopes){
+   const expected={profileId:capture.profileId,cardId:capture.remoteCardId,month:capture.invoiceMonth,currency:capture.currency,scale:capture.scale};
+   if(scope&&Object.entries(expected).some(([key,value])=>own(scope,key)&&scope[key]!==value))throw Error('CAPTURE_RESPONSE_SCOPE_MISMATCH');
+   }
+  }
+  const readBody=path=>read(body,wrapped&&typeof path==='string'&&path.startsWith('result.')?path.slice(7):path);
+  const items=readBody(mapping.itemsPath);if(!Array.isArray(items)||items.length>req.arguments.limit)throw Error('CAPTURE_ITEMS_INVALID');
+  for(const item of items){if(!item||typeof item!=='object'||Array.isArray(item))throw Error('CAPTURE_ITEMS_INVALID');
+   if(own(item,'currency')&&item.currency!==capture.currency||own(item,'scale')&&item.scale!==capture.scale)throw Error('CAPTURE_MONEY_SCOPE_UNCONFIRMED');
+   const r={sourceFields:copy(item),cardId:capture.cardId,invoiceMonth:capture.invoiceMonth};for(const [field,path] of Object.entries(mapping.fields||{})){if(field==='dueDate'&&(typeof path!=='string'||path.split('.').at(-1)!=='dueDate'))throw Error('DUE_DATE_MAPPING_UNCONFIRMED');if(['__proto__','prototype','constructor','sourceFields','cardId'].includes(field))throw Error('MAPPING_PATH_INVALID');const v=read(item,path);if(v!==undefined)r[field]=copy(v)}const amount=captureAmount(item,r.amountMinor,capture);
+   if(amount!==undefined)r.amountMinor=amount;
+   if(own(item,'id')&&r.id!==item.id)throw Error('CAPTURE_ID_MAPPING_DIVERGENT');for(const f of ['type','occurrenceMonth','splitId','originId'])if(own(item,f)&&own(r,f)&&stable(item[f])!==stable(r[f]))throw Error('CAPTURE_IDENTITY_MAPPING_DIVERGENT');const key=remoteOccurrenceKey(capture.profileId,{...item,id:r.id})||r.id;if(!text(r.id)||seen.has(key))throw Error('CAPTURE_ID_INVALID');seen.add(key);for(const field of ['type','occurrenceMonth','originId','splitId','installmentNumber','installmentsCount'])if(own(item,field)&&!own(r,field))r[field]=copy(item[field]);rows.push(r)}
+  const pagination=mapping.paginationPath?readBody(mapping.paginationPath):undefined;
+  if(pagination!==undefined){if(!pagination||typeof pagination.hasMore!=='boolean')throw Error('PAGINATION_INVALID');if(own(pagination,'totalCount')){if(!Number.isSafeInteger(pagination.totalCount)||pagination.totalCount<rows.length||total!==null&&total!==pagination.totalCount)throw Error('PAGINATION_CONTRADICTORY');total=pagination.totalCount}if(own(pagination,'offset')&&pagination.offset!==req.arguments.offset)throw Error('PAGINATION_CONTRADICTORY');if(pagination.hasMore){if(!Number.isInteger(pagination.nextOffset)||pagination.nextOffset!==next+items.length||!items.length)throw Error('PAGINATION_INVALID');next=pagination.nextOffset}else{if(pagination.nextOffset!=null||total!==null&&total!==rows.length)throw Error('PAGINATION_CONTRADICTORY');finished=true}}
   else if(capture.pages.length>1)throw Error('PAGINATION_UNCONFIRMED');
   evidence.push({request:copy(req),response:copy(p.response)});
  }
