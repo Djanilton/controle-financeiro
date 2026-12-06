@@ -81,5 +81,9 @@ test('captura de fatura valida critérios internos e converte somente o amount c
   assert.throws(()=>C.fromCapture(c),/CAPTURE_MONETARY_PROJECTION_CONTRADICTORY/);item.monetaryProjection=projection;
  }
  c.pages[0].response.structuredContent={result:p};
+ assert.equal(C.fromCapture(c).rows[0].amountMinor,1300);
+ p.success=false;assert.throws(()=>C.fromCapture(c),/CAPTURE_TOOL_ERROR/);delete p.success;
+ p.metadata.criteria.cardId='wrong';assert.throws(()=>C.fromCapture(c),/CAPTURE_RESPONSE_SCOPE_MISMATCH/);p.metadata.criteria.cardId='r';
+ c.pages[0].response.structuredContent.data=p.data;
  assert.throws(()=>C.fromCapture(c),/CAPTURE_WRAPPER_UNSUPPORTED/);
 });
