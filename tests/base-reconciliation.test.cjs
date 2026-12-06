@@ -77,3 +77,31 @@ test('grupo mantém escolha explícita, recusa exclusão e resume valores sem in
  assert.throws(()=>R.keepLocalGroup(report,[changed.id,exclusive.id],{}),/individual/);
  assert.deepEqual(R.summarize(a).map(({count,minor,unknown})=>[count,minor,unknown]),[[2,500,1]]);
 });
+
+test('uma decisão prepara a referência local integral com milhares de diferenças, salvo exceção individual',()=>{
+ const rows=Array.from({length:15000},(_,i)=>({...tx('local-'+i,1),dueDate:'2030-02-01',unknown:'preserved'}));
+ const others=rows.slice(0,5000).map((r,i)=>({...r,id:'candidate-'+i}));
+ const remoteOnly=rows.slice(10000).map((r,i)=>({...r,id:'remote-'+i,amount:2}));
+ const local={data:{transactions:rows,manualNote:'local'},manual:{transactions:[{...tx('manual'),unknown:true}]}};
+ const cloud={data:{transactions:[...others,...remoteOnly],manualNote:'cloud'},manual:{transactions:[]}};
+ // Give all candidates a unique business key without changing the exclusive rows' provenance.
+ rows.forEach((row,i)=>row.description='Occurrence '+i);
+ others.forEach((row,i)=>row.description='Occurrence '+i);
+ remoteOnly.forEach((row,i)=>row.description='Remote only '+i);
+ const report=R.compare(local,cloud);
+ assert.ok(report.differences.length>=15000);
+ assert.throws(()=>R.consolidate(report,{}),/não resolvidos/);
+ assert.deepEqual(R.consolidate(report,{},{localReference:true}),local);
+ const addition=report.differences.find(d=>d.type==='exclusivo-nuvem-ou-exclusao');
+ const choices=R.importDecisions(report,[[addition.id,'cloud']]);
+ const proposal=R.consolidate(report,choices,{localReference:true});
+ assert.equal(proposal.data.transactions.length,15001);
+ assert.deepEqual(proposal.data.transactions.slice(0,15000),rows);
+ assert.deepEqual(R.consolidate(report,choices,{localReference:true}),proposal);
+ assert.throws(()=>R.importDecisions(report,[[addition.id,'cloud'],[addition.id,'local']]),/correspondência/);
+ assert.throws(()=>R.importDecisions(report,[['unknown','cloud']]),/correspondência/);
+ assert.throws(()=>R.importDecisions(report,[[addition.id,{amount:9}]]),/correspondência/);
+ const dupe=R.compare([tx('x'),tx('y')],[tx('a'),tx('b')]);
+ assert.throws(()=>R.consolidate(dupe,{},{localReference:true}),/ambíguas/);
+ assert.throws(()=>R.importDecisions(dupe,[[dupe.differences[0].id,'local']]),/correspondência/);
+});

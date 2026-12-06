@@ -989,3 +989,10 @@ Branch `fix/cf-aud-rev005`, baseada na main auditada `efb79d6`. Os IDs das revis
 |---|---|---|
 | FIN-04 / CF-AUD-REV005 | Revisão por tipo, camada e competência. Multiconjuntos integralmente equivalentes de uma camada, sem vínculo remoto ou de série, podem ser aprovados como grupo, preservando IDs e multiplicidade locais. A política agrupada mantém a versão local apenas em diferenças elegíveis e preserva escolhas individuais. | Ambiguidades reais e possíveis exclusões continuam fora da decisão agrupada. Mudanças de campos, inclusões e exclusões observadas exigem escolha individual entre as cópias. |
 | FIN-04 / CF-AUD-REV002 | Plano obrigatório com contagens e valores por área, tipo, conta e competência. O plano vincula as decisões às cópias exatas e ao ETag. Alterações exigem novo plano. Aplicação usa o Web Lock, as confirmações, o diário e os backups existentes. Regressões sintéticas cobrem idempotência, conflitos, ETag e mudança das cópias. | Homologação com bases privadas pendente de autorização. |
+
+## CF-AUD-REV011 — Retomada da base privada (PR #24)
+
+| Requisito existente | Estado | Evidência e limite |
+|---|---|---|
+| FIN-04 / CF-AUD-REV010 | Política de referência local preparada e testada com dados sintéticos | Uma decisão preserva a cópia local integral, salvo exceções explícitas. Registros exclusivos da nuvem omitidos são contados como possíveis perdas na futura gravação. Ambiguidades continuam bloqueadas. A aplicação exige plano, confirmação, ETag, backup e diário. |
+| FIN-04 / CF-AUD-REV010 | Arquivo privado de decisões vinculado à revisão | Exporta e reabre seleções pontuais de diferenças já observadas, vinculadas aos hashes das duas cópias e ao ETag. Valida e carrega somente para revisão. Alterações arbitrárias sem evidência nas cópias e uma base JSON externa não são aceitas pelo mecanismo. Homologação real depende de aprovação específica. |

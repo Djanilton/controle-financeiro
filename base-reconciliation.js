@@ -155,12 +155,24 @@ function compare(local,cloud,onProgress=()=>{}){
  const draft=walk(local,cloud,'base');
  return {shared,differences,draft};
 }
-function consolidate(report,choices){
+function importDecisions(report,entries){
+ if(!Array.isArray(entries)||entries.length>report.differences.length)throw Error('Quantidade inválida de decisões.');
+ const known=new Map(report.differences.map(d=>[d.id,d]));
+ const choices=new Map();
+ for(const entry of entries){
+  if(!Array.isArray(entry)||entry.length!==2)throw Error('Decisão malformada.');
+  const [id,choice]=entry,diff=known.get(id);
+  if(!diff||choices.has(id)||diff.type==='ambiguo'||!['local','cloud'].includes(choice)||diff.type==='grupo-equivalente'&&choice!=='local')throw Error('Decisão sem correspondência válida na comparação.');
+  choices.set(id,choice);
+ }
+ return Object.fromEntries(choices);
+}
+function consolidate(report,choices,{localReference=false}={}){
  const byId=new Map(report.differences.map(d=>[d.id,d]));
  if(report.differences.some(d=>d.type==='ambiguo'))throw Error('Correspondências ambíguas exigem revisão externa das cópias.');
  function resolve(x){
   if(object(x)&&Object.keys(x).length===1&&byId.has(x.__review)){
-   const d=byId.get(x.__review),choice=choices[d.id];
+   const d=byId.get(x.__review),choice=choices[d.id]||(localReference?'local':'');
    if(!['local','cloud'].includes(choice)||d.type==='grupo-equivalente'&&choice!=='local')throw Error('Existem conflitos não resolvidos.');
    return copy(d[choice]);
   }
@@ -170,5 +182,5 @@ function consolidate(report,choices){
  }
  return resolve(report.draft);
 }
-const api={compare,consolidate,canKeepLocalInGroup,keepLocalGroup,summarize};if(typeof module==='object')module.exports=api;else root.BaseReconciliation=api;
+const api={compare,consolidate,canKeepLocalInGroup,keepLocalGroup,summarize,importDecisions};if(typeof module==='object')module.exports=api;else root.BaseReconciliation=api;
 })(globalThis);
