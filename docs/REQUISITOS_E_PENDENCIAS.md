@@ -623,6 +623,12 @@ Validação local da revisão direcionada: 310 testes Node aprovados; sete scrip
 
 **Implementado e validado visualmente em Chromium:** regra específica para os seletores compartilhados sobrepõe o padding genérico de summary dos relatórios. Caixas fechadas exibem título e seleção em 44 px (antes 71 px); campos de pesquisa/data e espaçamento do painel também compactados, mantendo opções abertas e fontes legíveis. Transações: painel 370,5 → 246,5 px; Despesas: 316 → 196,5 px; demais abas com o mesmo componente seguem a regra. Conferidas todas as abas disponíveis sem overflow desktop, abertura/seleção por teclado e viewport de 390 px sem overflow horizontal. Sem mudança de lógica, dados, sincronização ou bloqueios financeiros. Arquivos: enhancements.css, index.html (versão do CSS para cache) e este documento. Verificação git diff --check aprovada. Sem deploy; disponibilidade no aplicativo publicado depende de publicação autorizada posterior.
 
+## CF-AUD-REV011 — Observações pelo componente MCP instalado
+
+| Requisito existente | Estado | Evidência e limite |
+|---|---|---|
+| CAND-05 | Fluxo por arquivo privado preparado e testado com dados sintéticos | A tela abre a instalação existente apenas por clique. A seleção do arquivo usa o comparador atual, sem modificar a base ativa. Consulta MCP direta e aplicação automática continuam bloqueadas. O fluxo integrado precisa de homologação em Windows com consentimento separado. |
+
 ### Contrato oficial Minhas Finanças — comparação por observações (02/11/2026)
 
 **Implementado e validado sinteticamente, PR #8 / feat/atualizacao-candidata:** resposta oficial às 12 perguntas incorporada como evidência fornecida pelo usuário. O fornecedor confirmou que MCP não oferece snapshot estável, histórico confiável de exclusões ou contrato incremental. Portanto, substituição integral de períodos por MCP está bloqueada, mesmo com flags/páginas/totais coerentes. O fluxo Excel de substituição candidata permanece independente, com três fontes, controles independentes e proteções anteriores. Não se misturam fontes Excel/MCP numa operação.

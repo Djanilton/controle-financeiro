@@ -4,6 +4,19 @@ const {chromium,launchOptions}=require('./browser-runtime.cjs'),F=require('./mcp
 (async()=>{const root=path.resolve(__dirname,'..'),server=http.createServer((req,res)=>{let f=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(f!==root&&!f.startsWith(root+path.sep))return res.writeHead(403).end();if(fs.existsSync(f)&&fs.statSync(f).isDirectory())f=path.join(f,'index.html');if(!fs.existsSync(f))return res.writeHead(404).end();res.setHeader('Content-Type',f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':'text/html');fs.createReadStream(f).pipe(res)});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch(launchOptions()),page=await browser.newPage({viewport:{width:1440,height:1000}}),origin='http://127.0.0.1:'+server.address().port,errors=[],external=[];await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():(external.push(r.request().method()),r.abort()));page.on('pageerror',e=>errors.push(e.name));
  try{
   await page.goto(origin+'/?area=import');await page.waitForFunction(()=>typeof appReady!=='undefined'&&appReady);
+  let companionVisits=0;
+  const loopback='http://127.0.0.1:8765/';
+  await page.context().route(loopback,r=>{companionVisits++;return r.fulfill({contentType:'text/html',body:'<h1>Componente sintético</h1>'})});
+  await page.locator('#candidateLocalMcp summary').click();
+  const local=page.locator('#candidateOpenLocalMcp');
+  assert.equal(await local.getAttribute('href'),loopback);
+  assert.equal(companionVisits,0);
+  const popupEvent=page.context().waitForEvent('page');
+  await local.click();
+  const popup=await popupEvent;await popup.waitForLoadState();
+  assert.equal(companionVisits,1);
+  assert.deepEqual(await popup.evaluate(()=>[window.opener,document.referrer]),[null,'']);
+  await popup.close();
   const packet=F.observationPacket(3),initial=C.preview(F.base(),F.options(packet)).candidate.data.transactions.filter(t=>t.minhasFinancas).slice(0,3);
   await page.evaluate(rows=>{data.transactions=rows;manual.transactions=[];data.initialBalances=[{account:'Conta sintética A',amount:0},{account:'Conta sintética B',amount:0}];render()},initial);
   const signature=await page.evaluate(()=>appStateSignature());packet.queries.shift();packet.details=packet.details.slice(3);
