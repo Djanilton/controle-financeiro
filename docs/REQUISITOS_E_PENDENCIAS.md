@@ -173,7 +173,7 @@ O usuário autorizou publicar o aplicativo e manter o GitHub atualizado. Esta au
 | Registro | Status / resultado verificado | Evidência / limite |
 |---|---|---|
 | PUB-01 — Atualização do GitHub | **validado**: PR #1 mesclado; código, testes e documentos integrados à main | [PR #1](https://github.com/Djanilton/controle-financeiro/pull/1), commit `c32c4bfb8181a3b675a2af257d0c26b7a8cd0a21` |
-| PUB-02 — GitHub Pages | **validado**: workflow Publicar no GitHub Pages e etapas de upload/deploy concluídos com sucesso | [Execução 40203918065](https://github.com/Djanilton/controle-financeiro/actions/runs/40203918065) |
+| PUB-02 — GitHub Pages | **Validado na referência, correção em revisão**. A configuração nativa publica da raiz de `main`. A execução nativa aprovou a referência e o workflow redundante falhou no mesmo SHA. Esta revisão remove o YAML redundante sem alterar a configuração do serviço. | [Nativo](https://github.com/Djanilton/controle-financeiro/actions/runs/47573644315) · [Redundante](https://github.com/Djanilton/controle-financeiro/actions/runs/47573644987) |
 | PUB-03 — Abertura pública a partir deste ambiente | **bloqueado**: requisição HTTP direta impedida pelo proxy (403 no CONNECT) | Conferência visual/funcional no endereço público cabe à revisão no navegador do usuário; não foi tratada como teste aprovado |
 | PUB-04 — Registro do resultado | **validado**: atualização documental incorporada à `main` pelo PR #2 (`1a8a700`), sem mudança funcional | Commit/PR desta atualização registrados no histórico do GitHub; o registro não reexecuta nem encerra validações externas |
 
@@ -935,3 +935,21 @@ Validação local registrada em 16/11: suíte completa com 558 testes Node/Pytho
 | Revisões volumosas | Regressão existente | CI inclui 30 mil ocorrências, recuperação, revisão e undo. Memória do agregado Chromium continua ponto de atenção. Nenhuma extrapolação para celular. |
 
 A rota de compatibilidade continua em uso até o titular confirmar o diagnóstico no navegador habitual. Para compartilhar o resultado, use apenas o texto de estado, sem ETags, nomes de conta, arquivos ou dados financeiros.
+
+## CF-AUD-REV001 — Reconexão e homologação dirigida
+
+Branch `fix/cf-aud-rev001`, baseada em `1a4ed26`. [Issue #18](https://github.com/Djanilton/controle-financeiro/issues/18) · [Issue #19](https://github.com/Djanilton/controle-financeiro/issues/19)
+
+- A reconexão chamava o envio a partir da leitura quando encontrava pendências. A sessão agora começa com permissão operacional de leitura, mesmo quando o MSAL dispõe de conta e consentimento anteriores. A autorização explícita de sincronização tem validade na aba em memória. A guarda verifica também o bloqueio de revisão registrado por outra aba, inclusive depois da aquisição assíncrona do token. Um envio já entregue ao Graph pode concluir, mas não autoriza novos pedidos.
+- Cópia ausente, divergência, comparação cancelada, falha de armazenamento, autenticação cancelada e token indisponível preservam os dados e impedem o envio automático. ETag, backup condicional e diário de conciliação continuam em uso. A aplicação da proposta revisada exige consentimento próprio.
+- Construção, reparo de transferências e manutenção de registros foram incluídos na verificação da inicialização e reconexão. A leitura de relatórios solicita somente `Files.Read` e `User.Read`. As edições locais explícitas continuam disponíveis fora da conferência.
+
+| Área | Evidência funcional dirigida | Homologação restante |
+|---|---|---|
+| Sincronização, diagnóstico e recuperação | Mocks de sessão em cache, ETag, timers, abas, falha durante backup e bloqueio de Graph. Chromium observa os armazenamentos desde antes do primeiro script e inspeciona o JSON baixado pelo botão de exportação em desktop e mobile. O ensaio de reconciliação simula comparação e recuperação. | Autenticação e diagnóstico no perfil habitual, auditoria independente antes de integrar. |
+| CF-AUD-REV002 — Hidratação e revisão em outra aba | **Validado com dados sintéticos.** No commit auditado, a guarda de Graph já bloqueava PUT, mas a autorização podia persistir a cópia da nuvem em um dispositivo vazio antes de ler o bloqueio compartilhado. A hidratação consulta a revisão antes do token, após as esperas e imediatamente antes da transação IndexedDB. O mesmo Web Lock coordena a hidratação com o início e a aplicação de uma revisão. Os testes cobrem a preservação de main, manual, backup e metadados, além da carga autorizada e da aplicação explícita da própria revisão. | Auditoria independente da correção antes do merge. A hidratação requer Web Locks, já usados pela aplicação para confirmar revisões entre abas. |
+| Importações, cadastro e edição | Roteiros existentes exercitam importações simuladas e o espaço de transações com dados descartáveis. | Carteira completa de arquivos e variações de layout reais não verificada. |
+| Construção, premissas, financiamento e amortizações | Roteiros de navegação, campos, sessões, restauração e fluxos de construção. Regressões Node dos motores SAC, amortizações e FGTS. | Paridade com a versão privada autorizada da planilha, mês a mês, permanece não verificada. |
+| Investimentos, cartão, filtros e gráficos | Regressões de investimentos e roteiros de amostras de faturas, marcações, fontes somente leitura, filtros por mês e gráficos. Inventário sintético desktop/mobile preservado. | Fontes privadas e controles que aparecem só com dados específicos permanecem pendentes. |
+| PWA | Chromium verifica manifesto, ausência de controlador de service worker e acesso offline à página já aberta. | A abertura a frio exige service worker, cache versionado dos recursos e estratégia de atualização. Escopo mantido. |
+| Migração e MCP real | Bloqueios existentes preservados. | Dependem de autorização e da comprovação contratual e operacional. |

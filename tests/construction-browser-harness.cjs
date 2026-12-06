@@ -21,7 +21,7 @@ async function start(initial=seed()){
   if(!existing)await page.goto(origin);await page.waitForFunction(()=>typeof appReady!=='undefined'&&appReady);
   await page.evaluate(initial=>{
    ConstructionHost.session=async()=>({username:'synthetic@example.com'});
-   ConstructionHost.readState=()=>window.testConstructionRead();ConstructionHost.save=(s,b)=>window.testConstructionSave(s,b);
+   ConstructionHost.writeEnabled=()=>true;ConstructionHost.readState=()=>window.testConstructionRead();ConstructionHost.save=(s,b)=>window.testConstructionSave(s,b);
    ConstructionHost.graph=async()=>({value:[]});ConstructionHost.upload=async file=>({id:'synthetic-upload',webUrl:'https://example.com/'+file.name});ConstructionHost.balance=()=>null;
    if(!localStorage.getItem(ConstructionMigration.STORAGE))localStorage.setItem(ConstructionMigration.STORAGE,JSON.stringify(initial));acceptConstruction(JSON.parse(localStorage.getItem(ConstructionMigration.STORAGE)));ConstructionHost.open('premissas');
   },initial);

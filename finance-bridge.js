@@ -33,9 +33,10 @@ function controlSnapshot(){
  if(ledgerRows===rows&&ledgerInitial===initial&&ledgerDate===date&&ledgerCosts===costKey&&ledgerFgts===fgtsKey)return current;
  try{const next=fromLedger(FinanceCore,rows,initial,date,{fgtsProjection:fgtsProjection(FinancialModel,FinanceCore,rows,data.sourceTables||{},date,fgtsTo),account:user?.username,provisionedCosts:costs,sourceImportedAt:data.sources?.map(x=>x.importedAt).sort().at(-1)});
  const raw=localStorage.getItem(KEY);let old;try{old=JSON.parse(raw||'null')}catch{}
- if(old&&!valid(old)&&!localStorage.getItem(KEY+'-backup-anterior'))localStorage.setItem(KEY+'-backup-anterior',raw);
+ const persist=typeof appWriteEnabled==='function'&&appWriteEnabled();
+ if(persist&&old&&!valid(old)&&!localStorage.getItem(KEY+'-backup-anterior'))localStorage.setItem(KEY+'-backup-anterior',raw);
  if(valid(old)&&old.asOfDate===next.asOfDate&&JSON.stringify(old.balances)===JSON.stringify(next.balances)&&JSON.stringify(old.bankForecast)===JSON.stringify(next.bankForecast)&&old.paidInstallmentCurrent===next.paidInstallmentCurrent&&old.account===next.account&&JSON.stringify(old.fgtsProjection)===JSON.stringify(next.fgtsProjection))next.updatedAt=old.updatedAt;
- localStorage.setItem(KEY,JSON.stringify(next));current=next;delete data.financialBridgeError;
+ if(persist)localStorage.setItem(KEY,JSON.stringify(next));current=next;delete data.financialBridgeError;
  }catch(e){current=null;data.financialBridgeError=e.message}
  ledgerRows=rows;ledgerInitial=initial;ledgerDate=date;ledgerCosts=costKey;ledgerFgts=fgtsKey;return current;
 }
