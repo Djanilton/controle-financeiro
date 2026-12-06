@@ -142,9 +142,21 @@ async function verifyConcurrentHydration(browser,origin){
   fs.mkdirSync(captures,{recursive:true});
   await page.screenshot({path:path.join(captures,'revisao-concorrente-hidratacao.png'),fullPage:true,animations:'disabled'});
   await other.evaluate(key=>localStorage.removeItem(key),syncKey);
+  await other.evaluate(()=>new Promise(started=>{
+   window.fixtureLockDone=navigator.locks.request('controle-financeiro-reconciliation',()=>new Promise(resolve=>{
+    window.releaseFixtureLock=resolve;
+    started();
+   }));
+  }));
+  await clickAuthorize();
+  await page.waitForFunction(()=>appSyncStatus.includes('Outra aba está revisando ou carregando'));
+  assert.equal(await page.evaluate(async()=>(await dbGet('main'))??null),null);
+  await other.evaluate(async()=>{window.releaseFixtureLock();await window.fixtureLockDone});
   await clickAuthorize();
   await page.waitForFunction(()=>data.transactions.some(row=>row.id==='synthetic-hydration'));
-  assert.deepEqual(await page.evaluate(()=>dbGet('main')),bank.data);
+  const recovered=await page.evaluate(()=>dbGet('main'));
+  for(const [key,value] of Object.entries(bank.data))assert.deepEqual(recovered[key],value);
+  assert.deepEqual(await page.evaluate(()=>dbGet('before-cloud-sync')),{synthetic:'preserve'});
   assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),manualKey),bank.manual);
   assert.ok(requests.every(method=>method==='GET'));
   console.log('Hidratação em duas abas: com revisão, main/manual/backup/metadados preservados. Sem revisão, autorização hidrata com zero PUT.');
