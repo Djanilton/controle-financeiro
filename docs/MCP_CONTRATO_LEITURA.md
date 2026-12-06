@@ -59,6 +59,14 @@ Plano estrito para run_report: perfil e startDate/endDate explícitos; type=tran
 
 Este plano não libera substituição MCP. O motor candidato continua independente: Excel completo + controles independentes + janela selecionável **por vencimento**, corte histórico, fontes protegidas, backup/ETag/revisão; sem aplicação automática. Nenhuma mudança no motor de substituição Excel nesta branch.
 
+## CF-AUD-REV011 — Fluxo com o componente local já instalado
+
+O pacote privado 2026.11.07.1 foi localizado no OneDrive e verificado pelo manifesto assinado e pelos 123 hashes. A versão do pacote não comprova a versão efetivamente instalada. O fluxo local de OAuth, PIN e leitura por vencimento já foi validado no histórico do chamado MFS-22425. A interface dessa versão exporta `minhas-financas-observations-v1` para `search_transactions` e `get_transaction_details`. O serializador reconhece `run_report`, que a interface não executa. O catálogo permitido e a exportação não incluem ferramentas de fatura.
+
+No Windows, inicie a instalação existente pelo atalho **Iniciar Minhas Finanças MCP**. Em **Importar**, abra **Usar o Minhas Finanças MCP instalado no Windows** e clique no link do componente. O navegador abre a página local em outra aba, sem enviar filtros ou credenciais. A consulta e o consentimento ocorrem na interface local. Salve a captura privada e selecione-a em **Comparar observações do Minhas Finanças** para revisar a prévia. O mesmo navegador só lê o arquivo ao selecioná-lo. A página pública não estabelece conexão MCP ou OAuth com o fornecedor e não importa o arquivo automaticamente.
+
+Próximo delta de faturas: estender o catálogo permitido e a exportação do mesmo componente com as ferramentas já documentadas e consentimento por cartão e competência. Reutilizar a validação de paginação e o formato `card-invoice-capture-v1` do consumidor. Uma versão privada assinada e a homologação integrada exigem autorizações próprias. Nenhuma mudança de hospedagem, registro OAuth ou instalação é necessária para o fluxo manual de observações.
+
 ## Requisitos para habilitar consulta real
 
 1. Implementar/revisar transporte próprio e OAuth: cliente registrado, PKCE S256, state, callback exato, tokens apenas em memória segura fora de capturas/OneDrive, escopo de leitura suportado. Validar CORS/sessão MCP/cabeçalhos no ambiente do aplicativo; backend privado se o navegador não puder atender esses requisitos. Sem credenciais ChatGPT ou reaproveitamento de token Microsoft.
