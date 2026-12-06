@@ -953,3 +953,14 @@ Branch `fix/cf-aud-rev001`, baseada em `1a4ed26`. [Issue #18](https://github.com
 | Investimentos, cartão, filtros e gráficos | Regressões de investimentos e roteiros de amostras de faturas, marcações, fontes somente leitura, filtros por mês e gráficos. Inventário sintético desktop/mobile preservado. | Fontes privadas e controles que aparecem só com dados específicos permanecem pendentes. |
 | PWA | Chromium verifica manifesto, ausência de controlador de service worker e acesso offline à página já aberta. | A abertura a frio exige service worker, cache versionado dos recursos e estratégia de atualização. Escopo mantido. |
 | Migração e MCP real | Bloqueios existentes preservados. | Dependem de autorização e da comprovação contratual e operacional. |
+
+## CF-AUD-REV005 — Conciliação e evidência nas reimportações
+
+Branch `fix/cf-aud-rev005`, baseada na main auditada `efb79d6`. Os IDs das revisões anteriores permanecem como referência.
+
+| Área | Correção e evidência sintética | Homologação restante |
+|---|---|---|
+| Conciliação da base | Correspondência integral respeita multiplicidade e precede identidade local/remota. A chave financeira considera o contexto da ocorrência e gera propostas sem decisão automática. Identidades repetidas, vínculos conflitantes e exclusões sem prova continuam exigindo revisão. Testes com registros reordenados, rateios e 30, 50 e 100 mil ocorrências. | Auditoria independente antes do merge. |
+| Transferências e vínculos | O parser documenta campos ausentes, vazios, explícitos e inválidos. Reimportações com correspondência única mantêm IDs, pagamento anterior e vínculos quando a fonte é omissa. Uma mudança corroborada pode efetivar um pendente. Contradições e correspondências ambíguas retêm a base anterior e registram as duas evidências para revisão em Importações. A reaplicação de camadas passou com XLSX sintéticos. | Confirmar os cabeçalhos e conflitos com relatórios autorizados durante a homologação. |
+| Classificação de despesas | Aliases de cabeçalho exercitados em planilha fictícia. A classificação explícita permanece disponível para filtros e projeções. Fallbacks existentes são usados para campos sem classificação explícita. | Homologação das escolhas privadas e dos totais derivados. |
+| Interface e isolamento | Resumo por tipo, filtro de competência, agrupamento, visualização de transações e camadas em separado, valores e campos lado a lado no desktop e empilhados no celular. JSON integral disponível para inspeção. O Chromium confirma o bloqueio de escrita durante comparação, e o Node cobre revisão iniciada durante a leitura do relatório. | Revisão visual e funcional independente dos artefatos sintéticos. |

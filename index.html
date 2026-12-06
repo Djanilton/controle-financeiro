@@ -29,13 +29,13 @@
         await loadScript('./invoice-session-policy.js?v=20261115-bootstrap-readonly');
         await Promise.all([loadScript('./vendor/msal-browser.min.js'),loadScript('./vendor/xlsx.full.min.js')]);
         await loadScript('./minhas-financas-categories.js?v=20261116-categories');
-        await loadScript('./app-core.js?v=20261022-daily-range');
-        await loadScript('./financial-model.js?v=20261107-inss-history');
+        await loadScript('./app-core.js?v=cf-aud-rev005');
+        await loadScript('./financial-model.js?v=cf-aud-rev005');
         await loadScript('./transaction-entry.js?v=20261021-entry');
         await loadScript('./sac-engine.js?v=20261025-audit');
         await loadScript('./sac-adapter.js?v=20261018-balanced');
         await loadScript('./app.js?v=20261206-cf-aud-rev002');
-        await loadScript('./app-enhancements.js?v=20261107-bounded-incremental');
+        await loadScript('./app-enhancements.js?v=cf-aud-rev005');
         await loadScript('./construction-finance.js?v=20261018-balanced');
         await loadScript('./integration-ui.js?v=20261205-cf-aud-rev001');
         await loadScript('./finance-bridge.js?v=20261205-cf-aud-rev001');
@@ -45,9 +45,9 @@
         await loadScript('./payroll-core.js?v=20261018-balanced');
         await loadScript('./inss-history.js?v=20261107-integrated');
         await loadScript('./statement-core.js?v=20261107-history');
-        await loadScript('./report-center.js?v=20261205-cf-aud-rev001');
-        await loadScript('./base-reconciliation.js');
-        await loadScript('./app-state.js?v=20261206-cf-aud-rev002');
+        await loadScript('./report-center.js?v=cf-aud-rev005');
+        await loadScript('./base-reconciliation.js?v=cf-aud-rev005');
+        await loadScript('./app-state.js?v=cf-aud-rev005');
         await loadScript('./patrimony-model.js?v=20261021-cash-first');
         await loadScript('./patrimony-ui.js?v=20261021-indexed');
         await loadScript('./app-refinement.js?v=20261205-cf-aud-rev001');
@@ -90,7 +90,7 @@
       }catch(error){const view=document.getElementById('view');if(view)view.textContent='Não foi possível carregar o aplicativo. Seus dados locais não foram apagados. Recarregue a página. Detalhe: '+error.message;console.error(error)}
     });
   </script>
-<link rel="stylesheet" href="enhancements.css?v=20261031-compact-filters">
+<link rel="stylesheet" href="enhancements.css?v=cf-aud-rev005">
 <link rel="stylesheet" href="construction.css?v=20261018-reserve-view">
 <link rel="stylesheet" href="reports.css?v=20261107-invoice-onedrive">
 <link rel="stylesheet" href="sidebar.css?v=20261107-batch-fixes">

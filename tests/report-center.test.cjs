@@ -18,3 +18,123 @@ test('ETag novo com conteúdo idêntico atualiza manifesto sem reprocessar rubri
 test('diferença retroativa usa mês do pagamento documentado sem duplicar o PDF',async()=>{const c=harness();c.structuredClone=structuredClone;vm.runInContext("pdfText=async()=>['COMPROVANTE DE PAGAMENTO','Rubrica','Setembro 2030','Diferença retroativa','| A001 | 30,00 | Salário | | 2.000,00 | |','| /314 | 14,00 | INSS | | | 200,00 |','| T O T A I S | 2.000,00 | 200,00 |','| 25.11.2030 | 1.800,00 | | 1.800,00 |'];render=()=>{};toast=()=>{}",c);await vm.runInContext("importReportBuffer(new ArrayBuffer(0),'diferenca.pdf',{discoveryYear:2030})",c);assert.equal(vm.runInContext('data.payroll.documents[0].month',c),'2030-11');assert.equal(vm.runInContext('data.payroll.documents[0].referenceMonth',c),'2030-09');await vm.runInContext("importReportBuffer(new ArrayBuffer(0),'diferenca.pdf',{discoveryYear:2030})",c);assert.equal(vm.runInContext('data.payroll.documents.length',c),1)});
 test('investimentos descobre raiz/base inicial/todos os anos na primeira leitura e preserva o escopo anual documental',async()=>{const c=harness();vm.runInContext("settings.investmentReportsFolder='Privado/Investimentos';findOneDriveItem=async()=>({id:'root'});graphPages=async url=>url.includes('/root/')?[{id:'cnis',name:'cnis.pdf',file:{}},...['base inicial','2026','2027','2028'].map(name=>({id:name,name,folder:{}}))]:[{id:'file-'+url,name:'extrato.pdf',eTag:'v1',file:{}}];",c);const files=await vm.runInContext("folderFiles(settings.investmentReportsFolder)",c);assert.equal(files.length,5);assert.deepEqual(Array.from(files.map(x=>x.discoveryYear)).filter(Boolean),[2026,2027,2028]);vm.runInContext("data.sourceTables={FGTS:[{Saldo:1}]}",c);const next=await vm.runInContext("folderFiles(settings.investmentReportsFolder)",c);assert.equal(next.length,4)});
 test('limite/ciclo de pastas bloqueia descoberta sem apagar dados anteriores',async()=>{const c=harness();vm.runInContext("settings.investmentReportsFolder='Privado/Investimentos';findOneDriveItem=async()=>({id:'root'});graphPages=async()=>[{id:'root',name:'2028',folder:{}}];",c);await assert.rejects(vm.runInContext("folderFiles(settings.investmentReportsFolder)",c),/CYCLE/)});
+
+function importFixture(rows,sheet='Relatório'){
+ const book=X.utils.book_new();
+ X.utils.book_append_sheet(book,X.utils.aoa_to_sheet(rows),sheet);
+ return X.write(book,{type:'array',bookType:'xlsx'});
+}
+const transferCells=['Descrição','Vencimento','Valor','Conta Origem','Conta Destino'];
+const transferRow=['Reserva sintética','2030-09-02',15,'Conta A','Conta B'];
+function snapshot(c,expr){return JSON.parse(vm.runInContext('JSON.stringify('+expr+')',c))}
+test('reimportação XLSX diferencia ausência/vazio e preserva efetivação, ID e vínculo sem duplicar',async()=>{
+ const c=harness();c.structuredClone=structuredClone;
+ vm.runInContext(`data.transactions=[{id:'legacy-id',kind:'Transferência',description:'Reserva sintética',date:'2030-09-05',dueDate:'2030-09-02',paymentDate:'2030-09-05',status:'Efetivada',account:'Conta A',destination:'Conta B',cashAmount:15,amount:15,minhasFinancas:{profileId:'synthetic',remoteId:'item',occurrenceMonth:'2030-09'}}]`,c);
+ for(const headers of [transferCells,[...transferCells,'Pagamento','Situação']]){
+  c.file=importFixture([headers,transferRow]);
+  await vm.runInContext('importReportBuffer(file,"transferências sintéticas.xlsx")',c);
+  const tx=snapshot(c,'data.transactions');
+  assert.equal(tx.length,1);assert.equal(tx[0].id,'legacy-id');assert.equal(tx[0].status,'Efetivada');
+  assert.equal(tx[0].paymentDate,'2030-09-05');assert.equal(tx[0].date,'2030-09-05');assert.equal(tx[0].minhasFinancas.remoteId,'item');
+  const evidence=snapshot(c,'data.transactionImports["Transferência"].transactions[0].importFieldEvidence');
+  assert.equal(evidence.paymentDate.state,headers===transferCells?'absent':'blank');
+  assert.equal(evidence.status.state,evidence.paymentDate.state);
+ }
+ assert.equal(snapshot(c,'data.sources').length,1);
+ assert.equal(snapshot(c,'data.transactions[0]').importFieldEvidence,undefined);
+});
+
+test('transferência pendente pode ser efetivada por evidência e contradição posterior exige revisão',async()=>{
+ const c=harness();c.structuredClone=structuredClone;
+ c.file=importFixture([[...transferCells,'Pagamento','Situação'],[...transferRow,'','Pendente']]);
+ await vm.runInContext('importReportBuffer(file,"transferências.xlsx")',c);
+ const old=snapshot(c,'data.transactions[0]');
+ c.file=importFixture([[...transferCells,'Pagamento','Situação'],[...transferRow,'2030-09-03','Efetivada']]);
+ await vm.runInContext('importReportBuffer(file,"transferências.xlsx")',c);
+ const paid=snapshot(c,'data.transactions');
+ assert.equal(paid[0].status,'Efetivada');assert.equal(paid[0].paymentDate,'2030-09-03');assert.equal(paid[0].id,old.id);
+ c.file=importFixture([[...transferCells,'Pagamento','Situação'],[...transferRow,'','Pendente']]);
+ for(let i=0;i<2;i++)await vm.runInContext('importReportBuffer(file,"transferências.xlsx")',c);
+ assert.deepEqual(snapshot(c,'data.transactions'),paid);
+ const review=snapshot(c,'data.transactionImportConflicts["Transferência"]');
+ assert.equal(review.conflicts.length,1);
+ assert.equal(review.conflicts[0].incoming[0].importFieldEvidence.status.state,'explicit');
+ assert.deepEqual(review.conflicts[0].fields,['status']);
+ assert.equal(snapshot(c,'data.transactionImports["Transferência"].transactions[0]').status,'Efetivada');
+});
+
+test('classificações explícitas e IDs sobrevivem a linhas renumeradas; mudanças incompatíveis ficam em revisão',async()=>{
+ const c=harness();c.structuredClone=structuredClone;
+ const header=['Descrição','Vencimento','Valor','Conta','Cartão','Recorrência','Parcelas'];
+ const row=['Previsão sintética','2030-10-03',15,'Conta A','Cartão A','Fixa','1/2'];
+ c.file=importFixture([[...header,'expenseType','Considerar como despesa'],[...row,'Classificação conferida','Não']]);
+ await vm.runInContext('importReportBuffer(file,"despesas.xlsx")',c);
+ const id=snapshot(c,'data.transactions[0].id');
+ c.file=importFixture([header,['Outra','2030-10-03',15,'Conta A','Cartão A'],row]);
+ await vm.runInContext('importReportBuffer(file,"despesas.xlsx")',c);
+ const rows=snapshot(c,'data.transactions'),retained=rows.find(tx=>tx.description===row[0]);
+ assert.equal(retained.id,id);assert.equal(retained.expenseType,'Classificação conferida');assert.equal(retained.considerExpense,'Não');
+ assert.equal(new Set(rows.map(tx=>tx.id)).size,2);
+ assert.equal(snapshot(c,'Model.enrich(data.transactions).find(row=>row.id==='+JSON.stringify(id)+')').expenseType,'Classificação conferida');
+ assert.equal(snapshot(c,'Core.filterTransactions(Model.enrich(data.transactions),{considerExpense:"Não"}).length'),1);
+ c.file=importFixture([[...header,'Tipo de Despesa','Considerar Despesa'],[...row,'Variável','Sim']]);
+ await vm.runInContext('importReportBuffer(file,"despesas.xlsx")',c);
+ assert.deepEqual(snapshot(c,'data.transactions'),rows);
+ assert.deepEqual(snapshot(c,'data.transactionImportConflicts.Despesa.conflicts[0].fields'),['expenseType','considerExpense']);
+});
+
+test('alteração legítima de valor sem evidência protegida pode substituir; vínculo inequívoco conflitante bloqueia',()=>{
+ const c=harness();
+ vm.runInContext(`const row={id:'a',kind:'Despesa',date:'2030-09-01',description:'Compra',account:'Conta',amount:10};data.transactions=[row];replaceTransactionTail([{...row,amount:12}],'2030-09-01')`,c);
+ assert.equal(snapshot(c,'data.transactions[0].amount'),12);
+ vm.runInContext(`data.transactions[0].minhasFinancas={profileId:'p',remoteId:'old',occurrenceMonth:'2030-09'};replaceTransactionTail([{...data.transactions[0],minhasFinancas:{profileId:'p',remoteId:'new',occurrenceMonth:'2030-09'}}],'2030-09-01')`,c);
+ assert.equal(snapshot(c,'data.transactions[0].minhasFinancas.remoteId'),'old');
+ assert.equal(snapshot(c,'data.transactionImportConflicts.Despesa.conflicts[0].incoming[0].minhasFinancas.remoteId'),'new');
+});
+
+test('revisão persistida bloqueia a reimportação antes de alterar a base',async()=>{
+ const c=harness();c.structuredClone=structuredClone;
+ vm.runInContext('globalThis.appSharedReviewLocked=()=>true;globalThis.appSync={};globalThis.appConflictLocked=false',c);
+ c.file=importFixture([transferCells,transferRow]);
+ const before=snapshot(c,'data');
+ await assert.rejects(vm.runInContext('importReportBuffer(file,"transferências.xlsx")',c),/Conciliação em revisão/);
+ assert.deepEqual(snapshot(c,'data'),before);
+});
+
+test('rateios de uma transação protegida permanecem intactos diante de relatório agregado',()=>{
+ const c=harness();
+ vm.runInContext(`
+ const row={kind:'Despesa',date:'2030-09-01',description:'Compra',account:'Conta',amount:10};
+ data.transactions=['a','b'].map(id=>({...row,id,categoryAllocation:{splitId:id},minhasFinancas:{profileId:'p',remoteId:'remote',occurrenceMonth:'2030-09',splitId:id}}));
+ globalThis.before=JSON.stringify(data.transactions);
+ replaceTransactionTail([{...row,id:'new',amount:20}],'2030-09-01');
+ `,c);
+ assert.deepEqual(snapshot(c,'data.transactions'),JSON.parse(c.before));
+ assert.equal(snapshot(c,'data.transactionImportConflicts.Despesa.transactions.length'),1);
+});
+
+test('reaplicar camada depois da planilha consolidada conserva vínculo e pagamento recuperados',async()=>{
+ const c=harness();c.structuredClone=structuredClone;
+ c.file=importFixture([[...transferCells,'Pagamento','Situação'],[...transferRow,'2030-09-03','Efetivada']]);
+ await vm.runInContext('importReportBuffer(file,"transferências.xlsx")',c);
+ vm.runInContext("data.transactions[0].minhasFinancas={profileId:'p',remoteId:'remote',occurrenceMonth:'2030-09'}",c);
+ c.file=importFixture([transferCells,transferRow]);
+ await vm.runInContext('importReportBuffer(file,"transferências.xlsx")',c);
+ const row=snapshot(c,'data.transactions[0]');
+ const consolidated=X.utils.book_new();
+ for(const kind of ['Despesas','Receitas','Transferências'])X.utils.book_append_sheet(consolidated,X.utils.aoa_to_sheet(kind==='Transferências'?[transferCells,transferRow]:[['Descrição']]),kind);
+ c.file=X.write(consolidated,{type:'array',bookType:'xlsx'});
+ await vm.runInContext('importReportBuffer(file,"Histórico sintético.xlsx")',c);
+ assert.deepEqual(snapshot(c,'data.transactions'),[row]);
+ assert.equal(snapshot(c,'Object.keys(data.transactionImportConflicts).length'),0);
+});
+
+test('revisão iniciada durante leitura local impede inclusive a persistência de log',async()=>{
+ const c=harness();c.structuredClone=structuredClone;
+ vm.runInContext('let locked=false,writes=0;globalThis.appSharedReviewLocked=()=>locked;globalThis.appSync={};globalThis.appConflictLocked=false;dbSet=async()=>{writes++};toast=()=>{}',c);
+ c.file={name:'transferências.xlsx',arrayBuffer:async()=>{vm.runInContext('locked=true',c);return importFixture([transferCells,transferRow])}};
+ const before=snapshot(c,'data');
+ await assert.rejects(vm.runInContext('importFiles([file])',c),{code:'REIMPORT_REVIEW_LOCKED'});
+ assert.deepEqual(snapshot(c,'data'),before);
+ assert.equal(vm.runInContext('writes',c),0);
+});
