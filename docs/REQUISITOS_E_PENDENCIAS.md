@@ -973,3 +973,12 @@ Branch `fix/cf-aud-rev005`, baseada na main auditada `efb79d6`. Os IDs das revis
 |---|---|---|
 | Base consolidada e camadas | **Validado com dados sintéticos.** Os dois cenários reproduziram a perda de saldos, patrimônio e campos desconhecidos no candidato auditado. As tabelas e camadas agora são preparadas antes da troca da base inteira. Um conflito inicial ou numa camada posterior conserva a base anterior e registra somente as evidências e o log da revisão. Ausência ou vazio de tabela ou tipo de lançamento preserva os dados anteriores. | Auditoria independente CF-AUD-REV007. |
 | Manifesto e persistência | **Validado com dados sintéticos.** O manifesto distingue revisão pendente da última versão aplicada. A pendência permite nova tentativa com o mesmo ETag e hash após tratar o conflito. Em Chromium, o diagnóstico preserva a base em memória e IndexedDB e não agenda gravação Graph, mesmo com sessão autorizada. Guardas de revisão são verificadas antes da persistência. | Auditoria independente dos artefatos do PR. |
+
+## CF-AUD-REV007 — Diagnóstico local com sincronização já pendente
+
+[PR #22](https://github.com/Djanilton/controle-financeiro/pull/22) · Branch `fix/cf-aud-rev005` · Candidato auditado `4888f05`.
+
+| Área | Estado e evidência sintética | Homologação restante |
+|---|---|---|
+| Diagnóstico local e autorização de escrita | **Validado com dados sintéticos.** No candidato auditado, a checagem automática enviava a evidência de importação junto com uma alteração já pendente. O conflito inicial ou no replay agora revoga a autorização da aba e cancela o temporizador antes de registrar o diagnóstico. O IndexedDB conserva a evidência, as alterações anteriores, o estado pendente e o ETag. Foco, visibilidade e envio direto permanecem bloqueados enquanto houver pendência de importação. | Auditoria independente CF-AUD-REV008 antes do merge. |
+| Barreira de envio e retomada | **Validado com dados sintéticos.** A guarda final bloqueia o envio da base após a revogação. Uma requisição já entregue pode concluir com o payload anterior e o retorno confirmado do Graph atualiza o ETag normalmente. A sincronização volta somente após resolver as pendências em Importações e acionar **Autorizar e sincronizar**. No lote local, arquivos válidos já processados continuam na base local quando outro arquivo conflita. Somente um lote sem conflitos conserva o envio autorizado. | Auditoria independente do contrato de retomada e dos testes com envio simulado. |

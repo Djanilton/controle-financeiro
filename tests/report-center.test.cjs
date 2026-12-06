@@ -278,3 +278,69 @@ test('planilha OneDrive pendente encerra antes de carregar dados de construção
  assert.deepEqual(snapshot(c,'relatedLoads'),[]);
  assert.deepEqual(snapshot(c,'writes'),[{key:'main',localOnly:true}]);
 });
+
+async function reportWithPendingSync(c){
+ c.structuredClone=structuredClone;
+ c.syncWrites=[];c.savedImport=[];
+ c.setTimeout=(fn,ms)=>{if(ms===3500)c.pendingSync=fn;return ms};
+ vm.runInContext(`
+ dbSet=async(key,value,guard)=>{guard?.();savedImport.push(structuredClone(value))};
+ `,c);
+ const file=path.join(__dirname,'../app-state.js');
+ vm.runInContext(fs.readFileSync(file,'utf8'),c,{filename:file});
+ await vm.runInContext(`
+ user={};appReady=true;appSignature=appStateSignature();appSync.etag='fixture-etag';appWriteSession={account:user};
+ appStateMetadata=async()=>({id:'file',eTag:'fixture-etag'});constructionFolder=async()=>({id:'folder'});
+ appRemote={item:{id:'file',eTag:'fixture-etag'},value:structuredClone(appStateData())};
+ authorizedWrite=async(path,body)=>{syncWrites.push({path,body:JSON.parse(body)});return {id:'file',eTag:'saved'}};
+ toast=()=>{};render=()=>{};
+ data.customPrivateField.localEdit=true;dbSet('main',data);
+ `,c);
+ assert.equal(typeof c.pendingSync,'function');
+}
+function reportFile(name,buffer){return {name,arrayBuffer:async()=>buffer}}
+const reviewedExpense=['Compra sintética','2030-09-01',10,'Conta','Fixa'];
+const contradictoryExpense=[...reviewedExpense.slice(0,-1),'Variável'];
+for(const replay of [false,true])test('conflito '+(replay?'no replay':'inicial')+' revoga escrita antes de persistir o diagnóstico',async()=>{
+ const c=harness();
+ seedConsolidatedState(c,{replay});
+ await reportWithPendingSync(c);
+ const before=snapshot(c,'data');
+ const bytes=replay?consolidatedFixture([reviewedExpense],[['Receita sintética','2030-09-01',40,'Conta','Fixa']]):consolidatedFixture([contradictoryExpense]);
+ c.files=[reportFile('consolidado.xlsx',bytes)];
+ await vm.runInContext('importFiles(files)',c);
+ c.pendingSync();
+ await vm.runInContext('saveAppState()',c);
+ assertConsolidatedReview(c,before,replay?'Receita':undefined);
+ assert.deepEqual(snapshot(c,'savedImport.at(-1)'),snapshot(c,'data'));
+ assert.equal(vm.runInContext('appSync.dirty&&appSync.etag==="fixture-etag"&&!appWriteEnabled()',c),true);
+ assert.deepEqual(c.syncWrites,[]);
+});
+test('lote local conserva o sucesso anterior e mantém o envio pausado se um arquivo conflitar',async()=>{
+ const c=harness();seedConsolidatedState(c);await reportWithPendingSync(c);
+ const valid=consolidatedFixture([reviewedExpense],[],{Resumo:[['Mês','Total'],['2030-09-01',900]]});
+ const conflict=consolidatedFixture([contradictoryExpense]);
+ c.files=[reportFile('valido.xlsx',valid),{name:'conflito.xlsx',arrayBuffer:async()=>{
+  assert.equal(vm.runInContext('data.netWorth[0].total',c),900);
+  c.pendingSync();
+  await vm.runInContext('appSyncTask',c);
+  assert.deepEqual(c.syncWrites,[]);
+  return conflict;
+ }}];
+ await vm.runInContext('importFiles(files)',c);
+ assert.equal(vm.runInContext('data.netWorth[0].total',c),900);
+ assert.equal(vm.runInContext('data.customPrivateField.localEdit&&appSync.dirty&&!appWriteEnabled()',c),true);
+ assert.ok(snapshot(c,'savedImport.at(-1).transactionImportConflicts["Planilha consolidada"]'));
+ c.pendingSync();await vm.runInContext('saveAppState()',c);
+ assert.deepEqual(c.syncWrites,[]);
+});
+test('lote local válido conserva autorização e permite enviar apenas a base aplicada',async()=>{
+ const c=harness();seedConsolidatedState(c);await reportWithPendingSync(c);
+ c.files=[reportFile('valido.xlsx',consolidatedFixture([reviewedExpense],[],{Resumo:[['Mês','Total'],['2030-09-01',900]]}))];
+ await vm.runInContext('importFiles(files)',c);
+ assert.equal(vm.runInContext('appWriteEnabled()&&appSync.dirty',c),true);
+ await vm.runInContext('saveAppState()',c);
+ assert.equal(c.syncWrites.length,2);
+ assert.equal(c.syncWrites[1].body.data.netWorth[0].total,900);
+ assert.equal(c.syncWrites[1].body.data.transactionImportConflicts,undefined);
+});

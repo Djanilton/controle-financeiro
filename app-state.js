@@ -23,8 +23,12 @@ function hasAppData(){return Object.values(data).some(value=>Array.isArray(value
 // Deliberately in memory: Microsoft consent and cached accounts are not operational authorization.
 let appWriteSession=null,appAuthorizationEpoch=0;
 function pauseAppWrites(){appAuthorizationEpoch++;appWriteSession=null;clearTimeout(appSaveTimer)}
+const IMPORT_REVIEW_SYNC_PAUSED='Sincronização pausada. Resolva as pendências em Importações e autorize novamente.';
+function hasPendingImportReview(){return Object.keys(data.transactionImportConflicts||{}).length>0}
+function pauseAppWritesForImportReview(){pauseAppWrites();appSyncStatus=IMPORT_REVIEW_SYNC_PAUSED}
+function assertNoPendingImportReview(){if(hasPendingImportReview())throw Error(IMPORT_REVIEW_SYNC_PAUSED)}
 function appWriteSessionIsActive(session){
- return !!session&&session===appWriteSession&&session.account===user&&!appStorageUnsafe&&!globalThis.InvoiceReviewIntegrated?.active&&
+ return !!session&&session===appWriteSession&&session.account===user&&!appStorageUnsafe&&!globalThis.InvoiceReviewIntegrated?.active&&!hasPendingImportReview()&&
  (!appSync.reviewLocked&&!appConflictLocked||session.review&&appReconcileSending);
 }
 function appSharedReviewLocked(){
@@ -45,6 +49,7 @@ function appChanged(){if(globalThis.InvoiceReviewIntegrated?.active)return;if(!a
 function appSyncError(e){if(appStorageUnsafe){toast(appSyncStatus);return}const status=e.message||String(e);if(appSyncStatus!==status){appSyncStatus=status;toast(status)}}
 const appDbBefore=dbSet;
 dbSet=async function(key,value,beforeWrite,{localOnly=false}={}){
+ if(key==='main'&&localOnly)pauseAppWritesForImportReview();
  if(key==='main'&&!localOnly&&!beforeWrite)appChanged();
  try{await appDbBefore(key,value,beforeWrite);if(key==='main')appLocalSavedAt=new Date().toISOString()}
  catch(error){if(error.code==='REIMPORT_REVIEW_LOCKED')throw error;throw appStorageFailure(error)}
@@ -160,18 +165,20 @@ async function saveAppState({allowCreate=false}={}){
   const folder=await constructionFolder(),prefix='/me/drive/items/'+encodeURIComponent(folder.id)+':/';
   if(current&&!session.backupMade){const old=appRemote?.item?.id===current.id&&appRemote.item.eTag===current.eTag?appRemote.value:await downloadAppState(current);assertWritable();await authorizedWrite(prefix+'controle-financeiro-backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json:/content',JSON.stringify(old),null,undefined,assertWritable);session.backupMade=true}
   assertWritable();
-  const payload={...appStateData(),savedAt:new Date().toISOString()};appSync.pendingSignature=appStateSignature(payload);saveSyncMeta();const saved=await authorizedWrite(current?'/me/drive/items/'+encodeURIComponent(current.id)+'/content':prefix+APP_STATE_FILE+':/content',JSON.stringify(payload),current?.eTag||null,undefined,assertWritable);if(user!==session.account)return;appRemote={item:saved,value:payload};if(!saved.eTag)throw Error('Envio sem ETag confirmado. Resultado incerto; confira a versão da nuvem antes de repetir.');appSync.etag=saved.eTag;appSync.dirty=appRevision!==revision;delete appSync.pendingSignature;saveSyncMeta();appSyncStatus=appSync.dirty?'Alterações locais aguardando sincronização':'Sincronizado com o OneDrive';if(appSync.dirty)scheduleAppSave(session)
+  const payload={...appStateData(),savedAt:new Date().toISOString()};appSync.pendingSignature=appStateSignature(payload);saveSyncMeta();const saved=await authorizedWrite(current?'/me/drive/items/'+encodeURIComponent(current.id)+'/content':prefix+APP_STATE_FILE+':/content',JSON.stringify(payload),current?.eTag||null,undefined,assertWritable);if(user!==session.account)return;appRemote={item:saved,value:payload};if(!saved.eTag)throw Error('Envio sem ETag confirmado. Resultado incerto; confira a versão da nuvem antes de repetir.');appSync.etag=saved.eTag;appSync.dirty=appRevision!==revision;delete appSync.pendingSignature;saveSyncMeta();appSyncStatus=hasPendingImportReview()?IMPORT_REVIEW_SYNC_PAUSED:appSync.dirty?'Alterações locais aguardando sincronização':'Sincronizado com o OneDrive';if(appSync.dirty)scheduleAppSave(session)
  })().catch(error=>{if(appWriteSession===session)pauseAppWrites();throw error}).finally(()=>{appSyncTask=null});return appSyncTask;
 }
 async function connectAppState(){try{if(appSyncTask)await appSyncTask;await readAppState({force:true})}catch(e){appSyncError(e)}}
 const stateLoginBefore=login;login=async function(){pauseAppWrites();pauseConstructionWrites();await stateLoginBefore();await connectAppState()};
 const stateInitBefore=init;init=async function(){pauseAppWrites();pauseConstructionWrites();await stateInitBefore();try{const journal=await dbGet('reconciliation-journal');if(journal&&journal.stage!=='complete'){appSync.reviewLocked=true;appConflictLocked=true;appSyncStatus='Conciliação interrompida. Gravação bloqueada. Exporte a cópia de recuperação e compare novamente antes de aplicar.'}}catch(error){appStorageFailure(error);appSync.reviewLocked=true;appConflictLocked=true}appSignature=appStateSignature();appReady=true;await connectAppState()};
 async function authorizeAppState(){
+ assertNoPendingImportReview();
  if(globalThis.InvoiceReviewIntegrated?.active||appStorageUnsafe||appSync.reviewLocked||appConflictLocked)throw Error('Gravação bloqueada. Revise as cópias antes de sincronizar.');
  pauseAppWrites();
  const account=user,epoch=appAuthorizationEpoch;
  assertNoSharedAppReview();
  const token=await constructionWriteToken(true);
+ assertNoPendingImportReview();
  assertNoSharedAppReview();
  if(!token||epoch!==appAuthorizationEpoch||!account||account!==user||globalThis.InvoiceReviewIntegrated?.active)throw Error('A sessão mudou. Autorize novamente.');
  const session={account};
@@ -198,7 +205,7 @@ async function useCloudState(){return comparePrivateBases()}
 async function exportStateBackup(previous=false){const value=previous?await dbGet('before-cloud-sync'):appStateData();if(!value)return toast('Nenhuma cópia anterior neste dispositivo.');const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:'application/json'}));a.href=url;a.download='controle-financeiro-'+(previous?'copia-anterior':'backup')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 const stateSettingsBefore=settingsView;settingsView=function(){return stateSettingsBefore()+'<article class="card"><h2>Base privada do aplicativo</h2><p>'+esc(appSyncStatus)+'</p><p class="fine">A conexão começa somente em leitura. Use Autorizar e sincronizar para permitir envios nesta sessão. Reabrir ou reconectar exige nova autorização.</p><div class="actions"><button class="primary" id="authorizeAppState">Autorizar e sincronizar</button><button class="secondary" id="exportAppState">Exportar base completa</button><button class="secondary" id="exportPreviousState">Exportar cópia anterior deste dispositivo</button><button class="secondary" id="useCloudState">Revisar versão da nuvem</button></div></article>'};
 const stateAttachBefore=attach;attach=function(){stateAttachBefore();$('authorizeAppState')?.addEventListener('click',()=>authorizeAppState().catch(appSyncError));$('exportAppState')?.addEventListener('click',()=>exportStateBackup());$('exportPreviousState')?.addEventListener('click',()=>exportStateBackup(true));$('useCloudState')?.addEventListener('click',()=>useCloudState().catch(appSyncError))};
-function checkAppState(){if(globalThis.InvoiceReviewIntegrated?.active)return;if(!appReady||!user||document.hidden||!navigator.onLine||appSyncTask||Date.now()-appLastCheck<60000)return;appLastCheck=Date.now();(appSync.dirty&&appWriteEnabled()?saveAppState():readAppState({force:true})).catch(appSyncError)}
+function checkAppState(){if(globalThis.InvoiceReviewIntegrated?.active||hasPendingImportReview())return;if(!appReady||!user||document.hidden||!navigator.onLine||appSyncTask||Date.now()-appLastCheck<60000)return;appLastCheck=Date.now();(appSync.dirty&&appWriteEnabled()?saveAppState():readAppState({force:true})).catch(appSyncError)}
 setInterval(checkAppState,60000);addEventListener('focus',checkAppState);document.addEventListener('visibilitychange',checkAppState);
 let appReadTask=null;const appReaderBefore=readAppState;readAppState=function(options){if(appReadTask)return appReadTask;appReadTask=appReaderBefore(options).finally(()=>{appReadTask=null});return appReadTask};
 
@@ -312,6 +319,7 @@ async function applyReviewedBase(){
  return navigator.locks.request(APP_RECONCILIATION_LOCK,{ifAvailable:true},async lock=>{if(!lock)throw Error('Outra aba está aplicando uma conciliação. Aguarde e compare novamente.');appApplying=true;try{return await applyReviewedBaseLocked()}finally{appApplying=false}})
 }
 async function applyReviewedBaseLocked(){
+ assertNoPendingImportReview();
  const review=appConflictReview;if(!review)throw Error('Compare as bases primeiro.');
  const approved=validateAppState(BaseReconciliation.consolidate(review.report,review.choices));
  if(appStateSignature()!==review.signature)throw Error('A base local mudou. Compare novamente.');

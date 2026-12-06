@@ -180,36 +180,44 @@ async function verifyAtomicReportReview(browser,origin){
    data.transactions=[{id:'synthetic-review-row',kind:'Despesa',description:'Compra sintética',date:'2030-09-01',dueDate:'2030-09-01',amount:10,cashAmount:10,account:'Conta fictícia',expenseType:'Fixa',minhasFinancas:{profileId:'fixture',remoteId:'item',occurrenceMonth:'2030-09'}}];
    data.initialBalances=[{account:'Conta fictícia',year:2030,amount:50}];
    data.netWorth=[{date:'2030-09-01',total:123}];data.customPrivateField={synthetic:true};
-   user={username:'synthetic@example.test'};appWriteSession={account:user};appSync.dirty=false;
+   user={username:'synthetic@example.test'};appWriteSession={account:user};appSync.dirty=false;appSync.etag='synthetic-prior-etag';
    window.attemptedWrites=0;
    authorizedWrite=async()=>{attemptedWrites++;throw Error('unexpected write')};
-   await appDbBefore('main',data);appSignature=appStateSignature();
-   return structuredClone(data);
+   appSignature=appStateSignature();
+   data.customPrivateField.previousLocalEdit=true;
+   await dbSet('main',data);
+   return {data:structuredClone(data),dirty:appSync.dirty,etag:appSync.etag,timerArmed:!!appSaveTimer};
   });
+  assert.equal(before.dirty,true);assert.equal(before.timerArmed,true);
   const X=require('../vendor/xlsx.full.min.js'),book=X.utils.book_new();
   X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([['Descrição','Vencimento','Valor','Conta','Tipo de Despesa'],['Compra sintética','2030-09-01',10,'Conta fictícia','Variável']]),'Despesas');
   X.utils.book_append_sheet(book,X.utils.aoa_to_sheet([['Descrição']]),'Receitas');
   await page.locator('#fileInput').setInputFiles({name:'consolidado-sintetico.xlsx',mimeType:'application/octet-stream',buffer:Buffer.from(X.write(book,{type:'buffer',bookType:'xlsx'}))});
   await page.getByRole('heading',{name:'Revisar reimportações de lançamentos'}).waitFor({timeout:8000}).catch(async error=>{console.error(await page.evaluate(()=>({toast:$('toast').textContent,tab,settingsSection,logs:data.reportLog?.map(r=>r.status)})));throw error});
   await page.clock.fastForward(8000);
-  const result=await page.evaluate(async()=>({current:structuredClone(data),saved:await dbGet('main'),dirty:!!appSync.dirty,writes:attemptedWrites}));
+  const result=await page.evaluate(async()=>{
+   appLastCheck=0;dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'));
+   await (appSyncTask||appReadTask);
+   await saveAppState();
+   return {current:structuredClone(data),saved:await dbGet('main'),dirty:!!appSync.dirty,etag:appSync.etag,authorized:appWriteEnabled(),writes:attemptedWrites};
+  });
   for(const state of [result.current,result.saved]){
    assert.equal(state.transactionImportConflicts['Planilha consolidada'].conflicts.length,1);
    assert.equal(state.reportLog[0].status,'Revisão necessária');
    delete state.transactionImportConflicts;
-   if(before.reportLog)state.reportLog=state.reportLog.slice(1);else delete state.reportLog;
-   assert.deepEqual(state,before);
+   if(before.data.reportLog)state.reportLog=state.reportLog.slice(1);else delete state.reportLog;
+   assert.deepEqual(state,before.data);
   }
-  assert.equal(result.dirty,false);assert.equal(result.writes,0);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+  assert.equal(result.dirty,true);assert.equal(result.etag,before.etag);assert.equal(result.authorized,false);assert.equal(result.writes,0);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   const captures=path.join(root,'artifacts','ui-audit');
   fs.mkdirSync(captures,{recursive:true});
   await page.getByText('Planilha consolidada · 1 pendência(s)',{exact:true}).click();
   await page.evaluate(()=>scrollTo(0,0));
-  await page.screenshot({path:path.join(captures,'cf-rev006-reimportacao-desktop.png'),fullPage:true});
+  await page.screenshot({path:path.join(captures,'cf-rev007-reimportacao-desktop.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  await page.screenshot({path:path.join(captures,'cf-rev006-reimportacao-mobile.png'),fullPage:true});
-  console.log('Revisão do consolidado: base íntegra em memória e IndexedDB, zero gravações Graph mesmo com sessão autorizada.');
+  await page.screenshot({path:path.join(captures,'cf-rev007-reimportacao-mobile.png'),fullPage:true});
+  console.log('Revisão do consolidado: base e ETag preservados, alteração anterior pendente e zero gravações Graph com timer, foco e visibilidade.');
  }finally{await page.close()}
 }
 

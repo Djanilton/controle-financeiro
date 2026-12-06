@@ -122,6 +122,7 @@ function replaceTransactionTail(transactions,cutoff){
  if(!transactions.length)return;
  assertTransactionImportAllowed();
  const result=planTransactionTail(data.transactions||[],transactions,cutoff);
+ if(result.conflicts.length)pauseImportReviewSync();
  data.transactionImportConflicts??={};
  for(const kind of new Set(transactions.map(row=>row.kind))){
   const conflicts=result.conflicts.filter(conflict=>[...conflict.local,...conflict.incoming].some(row=>row.kind===kind));
@@ -131,7 +132,11 @@ function replaceTransactionTail(transactions,cutoff){
  if(!result.conflicts.length)data.transactions=result.transactions;
  return result.cutoff;
 }
+function pauseImportReviewSync(){
+ if(typeof pauseAppWritesForImportReview==='function')pauseAppWritesForImportReview();
+}
 function consolidatedReview(name,conflicts,transactions,sourceLayer){
+ pauseImportReviewSync();
  data.transactionImportConflicts={...data.transactionImportConflicts,[CONSOLIDATED_IMPORT]:{
   conflicts,transactions,...(sourceLayer?{sourceLayer}:{})
  }};
@@ -209,21 +214,27 @@ mergeImport=function(mapped,replace,name=mapped.source?.name||CONSOLIDATED_IMPOR
 workbookFromBuffer=importReportBuffer;
 importFiles=async function(files){
  assertTransactionImportAllowed();
- let successes=0,failures=0,pendingReviews=0;
- for(const file of [...files].sort((a,b)=>Number(/\.pdf$/i.test(a.name))-Number(/\.pdf$/i.test(b.name)))){
-  try{
-   toast('Importando '+file.name+'…');
-   const bytes=await file.arrayBuffer();
-   assertTransactionImportAllowed();
-   if(await importReportBuffer(bytes,file.name)===REPORT_REVIEW_PENDING)pendingReviews++;else successes++;
-  }catch(error){
-   if(error.code==='REIMPORT_REVIEW_LOCKED')throw error;
-   failures++;reportLog(file.name,'Erro',error.message);
+ if(reportBusy)throw Error('Aguarde a importação em andamento.');
+ reportBusy=true;
+ try{
+  // Um envio iniciado antes do lote usa a base anterior. Durante o lote, o temporizador espera o resultado.
+  if(typeof appSyncTask!=='undefined'&&appSyncTask)await appSyncTask.catch(appSyncError);
+  let successes=0,failures=0,pendingReviews=0;
+  for(const file of [...files].sort((a,b)=>Number(/\.pdf$/i.test(a.name))-Number(/\.pdf$/i.test(b.name)))){
+   try{
+    toast('Importando '+file.name+'…');
+    const bytes=await file.arrayBuffer();
+    assertTransactionImportAllowed();
+    if(await importReportBuffer(bytes,file.name)===REPORT_REVIEW_PENDING)pendingReviews++;else successes++;
+   }catch(error){
+    if(error.code==='REIMPORT_REVIEW_LOCKED')throw error;
+    failures++;reportLog(file.name,'Erro',error.message);
+   }
   }
- }
- assertTransactionImportAllowed();
- await dbSet('main',data,assertTransactionImportAllowed,{localOnly:pendingReviews>0&&successes===0});
- render();toast(successes+' arquivo(s) aplicado(s)'+(pendingReviews?' · '+pendingReviews+' em revisão':'')+(failures?' · '+failures+' com erro':'')+'.');
+  assertTransactionImportAllowed();
+  await dbSet('main',data,assertTransactionImportAllowed,{localOnly:pendingReviews>0&&successes===0});
+  render();toast(successes+' arquivo(s) aplicado(s)'+(pendingReviews?' · '+pendingReviews+' em revisão':'')+(failures?' · '+failures+' com erro':'')+'.');
+ }finally{reportBusy=false}
 };
 function payrollCandidate(item,year=Number(settings.payrollImportYear||today.slice(0,4))){const m=item.name.match(/^(0[1-9]|1[0-2])(?:[ _.-]?)(20\d{2}|\d{2})(?:[ _.-].*)?\.pdf$/i);return !!m&&Number(m[2].length===2?'20'+m[2]:m[2])===year}
 async function folderFiles(path,recurse=false,{year=Number(today.slice(0,4)),historical=settings.reportHistoricalRecovery===true}={}){
