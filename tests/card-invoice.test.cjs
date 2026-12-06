@@ -53,3 +53,33 @@ test('releitura rejeita conflito explícito no escopo e segredos no JSON textual
  response.content=[{type:'text',text:JSON.stringify({...payload,pin:'synthetic-secret'})}];
  assert.throws(()=>C.fromCapture(c,mapping()),/SECRET_FIELD_REJECTED/);
 });
+
+test('captura de fatura valida critérios internos e converte somente o amount contratual de BRL/2',()=>{
+ const c=captured(),p=c.pages[0].response.structuredContent;
+ p.metadata={profileId:'p',criteria:{cardId:'r',month:'2026-11'},currency:'BRL',scale:2};
+ p.data.cardId='r';
+ const item=p.data.items[0];
+ delete item.amountMinor;delete item.kind;
+ item.amount=13.36;
+ assert.equal(C.fromCapture(c).rows[0].amountMinor,1336);
+ assert.equal(C.source(C.fromCapture(c),'minhas-financas').rows[0].kind,'unknown');
+ item.amount=13;assert.equal(C.fromCapture(c).rows[0].amountMinor,1300);
+ item.amount=-13;assert.equal(C.fromCapture(c).rows[0].amountMinor,-1300);
+ delete item.amount;assert.equal(C.source(C.fromCapture(c),'minhas-financas').rows[0].fields.amountMinor,'ABSENT');
+ item.amount=null;assert.equal(C.source(C.fromCapture(c),'minhas-financas').rows[0].fields.amountMinor,'NULL');
+ item.amount=1.001;assert.throws(()=>C.fromCapture(c),/CAPTURE_AMOUNT_INVALID/);
+ item.amount=13;
+ for(const scope of [{profileId:'wrong'},{criteria:{cardId:'wrong'}},{criteria:{month:'2026-10'}},{currency:'USD'},{scale:3}]){
+  const expected=p.metadata;p.metadata={...expected,...scope};
+  assert.throws(()=>C.fromCapture(c),/CAPTURE_RESPONSE_SCOPE_MISMATCH/);p.metadata=expected;
+ }
+ item.monetaryStatus='estimated';assert.throws(()=>C.fromCapture(c),/CAPTURE_MONETARY_STATUS_UNCONFIRMED/);delete item.monetaryStatus;
+ item.monetaryProjection={equivalentMinor:'1300',status:'confirmed',baseCurrency:'BRL',baseScale:2,pendingReason:null};
+ assert.equal(C.fromCapture(c).rows[0].amountMinor,1300);
+ for(const change of [{status:'estimated'},{baseCurrency:'USD'},{baseScale:3},{equivalentMinor:'1299'},{pendingReason:'waiting'}]){
+  const projection=item.monetaryProjection;item.monetaryProjection={...projection,...change};
+  assert.throws(()=>C.fromCapture(c),/CAPTURE_MONETARY_PROJECTION_CONTRADICTORY/);item.monetaryProjection=projection;
+ }
+ c.pages[0].response.structuredContent={result:p};
+ assert.throws(()=>C.fromCapture(c),/CAPTURE_WRAPPER_UNSUPPORTED/);
+});

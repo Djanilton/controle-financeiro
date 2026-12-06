@@ -982,3 +982,10 @@ Branch `fix/cf-aud-rev005`, baseada na main auditada `efb79d6`. Os IDs das revis
 |---|---|---|
 | Diagnóstico local e autorização de escrita | **Validado com dados sintéticos.** No candidato auditado, a checagem automática enviava a evidência de importação junto com uma alteração já pendente. O conflito inicial ou no replay agora revoga a autorização da aba e cancela o temporizador antes de registrar o diagnóstico. O IndexedDB conserva a evidência, as alterações anteriores, o estado pendente e o ETag. Foco, visibilidade e envio direto permanecem bloqueados enquanto houver pendência de importação. | Auditoria independente CF-AUD-REV008 antes do merge. |
 | Barreira de envio e retomada | **Validado com dados sintéticos.** A guarda final bloqueia o envio da base após a revogação. Uma requisição já entregue pode concluir com o payload anterior e o retorno confirmado do Graph atualiza o ETag normalmente. A sincronização volta somente após resolver as pendências em Importações e acionar **Autorizar e sincronizar**. No lote local, arquivos válidos já processados continuam na base local quando outro arquivo conflita. Somente um lote sem conflitos conserva o envio autorizado. | Auditoria independente do contrato de retomada e dos testes com envio simulado. |
+
+## CF-AUD-REV011 — Captura de faturas (PR #23)
+
+| Requisito existente | Estado | Evidência e limite |
+|---|---|---|
+| Matriz de consolidação, item 14 | Validação sintética da releitura | A captura no layout conhecido verifica o perfil e os critérios do envelope, converte o `amount` de BRL/escala 2 para centavos e confere a projeção individual quando presente. Natureza sem evidência fica desconhecida. A revisão conserva a fatura, o histórico e o isolamento da base. |
+| Matriz de consolidação, item 14 | Transporte local histórico validado / ligação ao aplicativo pendente | O pacote privado 2026.11.07.1 foi recuperado do OneDrive e possui manifesto válido com 123 arquivos. Ele produz observações de transações. A emissão autenticada de capturas de fatura pelo mesmo componente ainda é um delta. O contrato MFS-22425 permanece vigente. |
