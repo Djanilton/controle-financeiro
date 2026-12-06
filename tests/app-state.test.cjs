@@ -1,8 +1,22 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-function harness({remote=false,pending=false,storageFailure=false,failKey=null,journal=null}={}){const store=new Map(),writes=[],reads=[],local={transactions:[{id:'local',amount:10}],sources:[{name:'Migrado'}]},cloud={schema:1,data:{transactions:[{id:'cloud',amount:20}],sources:[{name:'Nuvem'}]},manual:{transactions:[],investments:[],loans:[]}},ctx={console,structuredClone,Date,JSON,Map,Set,URL,AbortController,TextDecoder,clearTimeout(){},setTimeout(){},setInterval(){},addEventListener(){},document:{hidden:false,addEventListener(){}},navigator:{onLine:true,locks:{request:async(_,options,fn)=>fn({})}},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},loadJson:(k,f)=>({...f,...JSON.parse(store.get(k)||'{}')}),data:structuredClone(local),manual:{transactions:[],investments:[],loans:[]},user:{},readyAuth:async()=>{},CONSTRUCTION_FOLDER:'Aplicativos/Minha Obra',graphPath:x=>x,dbSet:async(key,value)=>{if(storageFailure||key===failKey||typeof failKey==='function'&&failKey(key,value))throw Error("IndexedDB indisponível")},dbGet:async key=>key==='reconciliation-journal'?journal:null,saveManual(){},importOneDriveWorkbook:async()=>{throw Error('Não deve ler planilhas automaticamente')},login:async()=>{},init:async()=>{},render(){},settingsView:()=>'',attach(){},$ :()=>null,esc:x=>x,toast(){},invalidateModel(){},reportBusy:false,constructionFolder:async()=>({id:'private-folder'}),pauseConstructionWrites(){},constructionWriteToken:async()=>'synthetic',confirm:()=>true};if(pending)store.set('controle-financeiro-sync-v1',JSON.stringify({etag:'old',dirty:true}));ctx.graph=async url=>{reads.push(url);if(url.endsWith('/content'))return {json:async()=>structuredClone(cloud)};if(!remote)throw Error('OneDrive HTTP 404');return {json:async()=>({id:'app-file',eTag:'current','@microsoft.graph.downloadUrl':'https://download.example.test/base'})}};ctx.fetch=async()=>({status:200,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(cloud)).buffer});ctx.authorizedWrite=async(p,body,etag)=>{writes.push({p,value:JSON.parse(body),etag});return {id:'app-file',eTag:'saved'}};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../app-state.js'),'utf8'),ctx);ctx.compareBasesResponsive=async(a,b)=>require('../base-reconciliation.js').compare(a,b);return {ctx,writes,reads,store,cloud}}
+function harness({remote=false,pending=false,storageFailure=false,failKey=null,journal=null,beforeDbWrite=null}={}){const store=new Map(),writes=[],reads=[],localWrites=[],manualWrites=[],local={transactions:[{id:'local',amount:10}],sources:[{name:'Migrado'}]},cloud={schema:1,data:{transactions:[{id:'cloud',amount:20}],sources:[{name:'Nuvem'}]},manual:{transactions:[],investments:[],loans:[]}},ctx={console,structuredClone,Date,JSON,Map,Set,URL,AbortController,TextDecoder,clearTimeout(){},setTimeout(){},setInterval(){},addEventListener(){},document:{hidden:false,addEventListener(){}},navigator:{onLine:true,locks:{request:async(_,options,fn)=>fn({})}},localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},loadJson:(k,f)=>({...f,...JSON.parse(store.get(k)||'{}')}),data:structuredClone(local),manual:{transactions:[],investments:[],loans:[]},user:{},readyAuth:async()=>{},CONSTRUCTION_FOLDER:'Aplicativos/Minha Obra',graphPath:x=>x,dbSet:async(key,value,guard)=>{if(beforeDbWrite)await beforeDbWrite(key);guard?.();if(storageFailure||key===failKey||typeof failKey==='function'&&failKey(key,value))throw Error("IndexedDB indisponível");localWrites.push({key,value:structuredClone(value)})},dbGet:async key=>key==='reconciliation-journal'?journal:null,saveManual(){manualWrites.push(structuredClone(ctx.manual))},importOneDriveWorkbook:async()=>{throw Error('Não deve ler planilhas automaticamente')},login:async()=>{},init:async()=>{},render(){},settingsView:()=>'',attach(){},$ :()=>null,esc:x=>x,toast(){},invalidateModel(){},reportBusy:false,constructionFolder:async()=>({id:'private-folder'}),pauseConstructionWrites(){},constructionWriteToken:async()=>'synthetic',confirm:()=>true};if(pending)store.set('controle-financeiro-sync-v1',JSON.stringify({etag:'old',dirty:true}));ctx.graph=async url=>{reads.push(url);if(url.endsWith('/content'))return {json:async()=>structuredClone(cloud)};if(!remote)throw Error('OneDrive HTTP 404');return {json:async()=>({id:'app-file',eTag:'current','@microsoft.graph.downloadUrl':'https://download.example.test/base'})}};ctx.fetch=async()=>({status:200,arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify(cloud)).buffer});ctx.authorizedWrite=async(p,body,etag)=>{writes.push({p,value:JSON.parse(body),etag});return {id:'app-file',eTag:'saved'}};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../app-state.js'),'utf8'),ctx);ctx.compareBasesResponsive=async(a,b)=>require('../base-reconciliation.js').compare(a,b);return {ctx,writes,reads,store,cloud,localWrites,manualWrites}}
 test('inicialização com arquivo remoto ausente preserva a base sem criar arquivo',async()=>{const h=harness();await vm.runInContext('init()',h.ctx);assert.equal(h.writes.length,0);assert.equal(h.ctx.data.transactions[0].id,'local');assert.equal(h.store.size,0)});
 
-test('outro dispositivo carrega base privada e mantém lançamentos',async()=>{const h=harness({remote:true});h.ctx.data={transactions:[],sources:[]};await vm.runInContext('init();',h.ctx);await vm.runInContext('authorizeAppState()',h.ctx);assert.equal(h.ctx.data.transactions[0].id,'cloud');assert.equal(h.writes.length,0);assert.equal(h.reads.filter(x=>x.endsWith('/content')).length,0);await vm.runInContext('readAppState()',h.ctx);assert.equal(h.reads.filter(x=>x.endsWith('/content')).length,0)});
+test('dispositivo vazio carrega base e lançamentos após autorização explícita sem revisão',async()=>{
+ const h=harness({remote:true});
+ h.ctx.data={transactions:[],sources:[]};
+ h.cloud.manual.transactions.push({id:'manual-nuvem'});
+ await vm.runInContext('init()',h.ctx);
+ assert.deepEqual(h.localWrites,[]);
+ await vm.runInContext('authorizeAppState()',h.ctx);
+ assert.equal(h.ctx.data.transactions[0].id,'cloud');
+ assert.deepEqual(h.localWrites,[{key:'main',value:h.cloud.data}]);
+ assert.deepEqual(h.manualWrites,[h.cloud.manual]);
+ assert.deepEqual(h.writes,[]);
+ assert.deepEqual(JSON.parse(h.store.get('controle-financeiro-sync-v1')),{etag:'current',dirty:false});
+ await vm.runInContext('readAppState()',h.ctx);
+ assert.equal(h.reads.filter(x=>x.endsWith('/content')).length,0);
+});
 test('edição cria backup, usa etag e não escreve em planilhas',async()=>{const h=harness({remote:true});h.ctx.data={transactions:[],sources:[]};await vm.runInContext('init();',h.ctx);await vm.runInContext('authorizeAppState()',h.ctx);await vm.runInContext('data.transactions[0].amount=40;dbSet("main",data)',h.ctx);await vm.runInContext('saveAppState()',h.ctx);assert.equal(h.writes.length,2);assert.ok(h.writes[0].p.includes('controle-financeiro-backup-'));assert.equal(h.writes[1].etag,'current');assert.equal(h.writes[1].value.data.transactions[0].amount,40);assert.ok(h.writes.every(x=>!x.p.includes('.xls')&&!x.p.includes('dados-completos.json')))});
 test('conflito preserva dados locais e interrompe substituição',async()=>{const h=harness({remote:true,pending:true});await assert.rejects(vm.runInContext('readAppState({force:true})',h.ctx),/alterações neste dispositivo/);assert.equal(h.ctx.data.transactions[0].id,'local');assert.equal(h.writes.length,0)});
 test('mudanças somente na construção não regravam base financeira inteira',async()=>{const h=harness({remote:true});h.ctx.data={transactions:[],sources:[]};await vm.runInContext('init();',h.ctx);await vm.runInContext('authorizeAppState()',h.ctx);await vm.runInContext('data.constructionSnapshot={meta:{updated:"new"}};dbSet("main",data)',h.ctx);assert.equal(vm.runInContext('appSync.dirty',h.ctx),false)});
@@ -40,7 +54,7 @@ test('falha localStorage antes da aplicação não envia',async()=>{const h=awai
 for(const mode of ['network','uncertain'])test('falha remota '+mode+' preserva bloqueio e proposta',async()=>{const h=await reviewedHarness(),original=h.ctx.authorizedWrite;h.ctx.authorizedWrite=async(...args)=>{if(args[0].includes('backup'))return original(...args);if(mode==='uncertain')await original(...args);throw Error('resposta perdida')};await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/interrompida/);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true);assert.equal(h.ctx.data.transactions.length,1);assert.notEqual(vm.runInContext('appSyncStatus',h.ctx),'Sincronizado com o OneDrive')});
 test('recarga com diário incompleto bloqueia sincronização automática',async()=>{const h=harness({remote:true,journal:{stage:'local-applied'}});await vm.runInContext('init()',h.ctx);assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true);assert.match(vm.runInContext('appSyncStatus',h.ctx),/interrompida/);assert.equal(h.store.size,0)});
 test('outra aba com bloqueio impede aplicação',async()=>{const h=await reviewedHarness();h.ctx.navigator.locks.request=async(_,o,fn)=>fn(null);await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/Outra aba/);assert.equal(h.writes.length,0)});
-test('aplicação aprovada não duplica e não pode ser repetida sem revisão',async()=>{const h=await reviewedHarness();await vm.runInContext('applyReviewedBase()',h.ctx);assert.equal(h.ctx.data.transactions.length,1);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),false);await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/Compare/);assert.equal(h.writes.filter(x=>!x.p.includes('backup')).length,1)});
+test('aplicação aprovada não duplica e não pode ser repetida sem revisão',async()=>{const h=await reviewedHarness();await vm.runInContext('applyReviewedBase()',h.ctx);assert.equal(h.ctx.data.transactions.length,1);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),false);assert.ok(h.localWrites.some(write=>write.key==='main'));assert.equal(JSON.parse(h.store.get('controle-financeiro-sync-v1')).reviewLocked,false);await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/Compare/);assert.equal(h.writes.filter(x=>!x.p.includes('backup')).length,1)});
 
 test('falha após atualização local mantém diário e bloqueia envio',async()=>{const h=await reviewedHarness({failKey:(k,v)=>k==='reconciliation-journal'&&v.stage==='local-applied'});await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/interrompida/);assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true)});
 test('localStorage falha após persistir base não indica sucesso',async()=>{const h=await reviewedHarness(),original=h.ctx.localStorage.setItem;h.ctx.localStorage.setItem=(k,v)=>{if(JSON.parse(v).dirty)throw Error('quota');original(k,v)};await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/interrompida|armazenamento/);assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true)});
@@ -169,4 +183,44 @@ test('edição posterior em outra aba preserva o bloqueio de revisão já persis
  await assert.rejects(vm.runInContext('saveAppState()',h.ctx),/Conciliação/);
  assert.deepEqual(h.writes,[]);
  assert.equal(h.ctx.data.transactions[0].amount,92);
+});
+
+for(const phase of ['antes da autorização','durante o token','durante o download','antes da transação IndexedDB']){
+ test('hidratação respeita revisão de outra aba '+phase,async()=>{
+  const lockedMeta=JSON.stringify({etag:'current',dirty:false,reviewLocked:true,unknown:'preservar'});
+  const lock=()=>h.store.set(syncKey,lockedMeta);
+  const h=harness({remote:true,beforeDbWrite:phase==='antes da transação IndexedDB'?async key=>{if(key==='main')lock()}:null});
+  const original={transactions:[],sources:[]};
+  h.ctx.data=structuredClone(original);
+  h.cloud.manual.transactions.push({id:'manual-nuvem'});
+  await vm.runInContext('init()',h.ctx);
+  let tokenCalls=0;
+  h.ctx.constructionWriteToken=async()=>{tokenCalls++;if(phase==='durante o token')lock();return 'synthetic'};
+  if(phase==='antes da autorização')lock();
+  if(phase==='durante o download'){
+   const fetch=h.ctx.fetch;
+   h.ctx.fetch=async(...args)=>{const response=await fetch(...args);lock();return response};
+  }
+  await assert.rejects(vm.runInContext('authorizeAppState()',h.ctx),/Outra aba está revisando/);
+  assert.equal(tokenCalls,phase==='antes da autorização'?0:1);
+  assert.deepEqual(h.ctx.data,original);
+  assert.deepEqual(h.ctx.manual.transactions,[]);
+  assert.deepEqual(h.localWrites,[]);
+  assert.deepEqual(h.manualWrites,[]);
+  assert.deepEqual(h.writes,[]);
+  assert.equal(h.store.get(syncKey),lockedMeta);
+  assert.equal(vm.runInContext('appWriteEnabled()',h.ctx),false);
+ });
+}
+
+test('a hidratação espera autorização nova quando outra aba já tem bloqueio exclusivo',async()=>{
+ const h=harness({remote:true});
+ h.ctx.data={transactions:[],sources:[]};
+ await vm.runInContext('init()',h.ctx);
+ h.ctx.navigator.locks.request=async(_,options,fn)=>{assert.equal(options.ifAvailable,true);return fn(null)};
+ await assert.rejects(vm.runInContext('authorizeAppState()',h.ctx),/Outra aba está revisando ou carregando/);
+ assert.deepEqual(h.localWrites,[]);
+ assert.deepEqual(h.manualWrites,[]);
+ assert.deepEqual(h.writes,[]);
+ assert.equal(h.store.has(syncKey),false);
 });

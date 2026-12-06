@@ -101,12 +101,63 @@ async function verifyCachedReconnection(browser,origin,width){
  }finally{await context.close()}
 }
 
+
+async function verifyConcurrentHydration(browser,origin){
+ const context=await browser.newContext({viewport:{width:1440,height:900}});
+ const page=await context.newPage(),other=await context.newPage();
+ const syncKey='controle-financeiro-sync-v1',manualKey='controle-financeiro-lancamentos-v1',requests=[];
+ const bank={schema:1,data:{transactions:[{id:'synthetic-hydration'}],sources:[],importLogCleanup:{version:1}},manual:{transactions:[{id:'synthetic-manual'}],loans:[],investments:[]}};
+ const lock={etag:'synthetic-version',dirty:false,reviewLocked:true};
+ await context.route('**/*',route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(url.origin===origin){
+   if(url.pathname==='/review-fixture')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Revisão sintética</title>'});
+   if(url.pathname.endsWith('/msal-browser.min.js'))return route.fulfill({contentType:'application/javascript',body:
+    `window.msal={PublicClientApplication:class{async initialize(){}async handleRedirectPromise(){}getAllAccounts(){return [{username:'synthetic@example.test'}]}setActiveAccount(){}async acquireTokenSilent(){return {accessToken:'synthetic-only'}}}};`});
+   return route.continue();
+  }
+  requests.push(req.method());
+  if(req.method()!=='GET')return route.abort();
+  if(url.hostname==='synthetic-download.test')return route.fulfill({json:bank});
+  if(url.hostname==='graph.microsoft.com'&&url.pathname.endsWith('controle-financeiro-app.json'))
+   return route.fulfill({json:{id:'synthetic-item',eTag:'synthetic-version','@microsoft.graph.downloadUrl':'https://synthetic-download.test/base'}});
+  return route.fulfill({status:404});
+ });
+ try{
+  await other.goto(origin+'/review-fixture');
+  await page.goto(origin+'/?area=settings');
+  await page.waitForFunction(()=>appReady&&!invoiceIntegratedInitializing);
+  await page.locator('[data-settings-section="sync"]').click();
+  await page.evaluate(()=>dbSet('before-cloud-sync',{synthetic:'preserve'}));
+  const clickAuthorize=()=>page.locator('#authorizeAppState').click();
+  await other.evaluate(({syncKey,lock})=>localStorage.setItem(syncKey,JSON.stringify(lock)),{syncKey,lock});
+  await clickAuthorize();
+  await page.waitForFunction(()=>appSyncStatus.includes('Outra aba está revisando'));
+  const blocked=await page.evaluate(async({syncKey,manualKey})=>({
+   main:(await dbGet('main'))??null,backup:await dbGet('before-cloud-sync'),manual:localStorage.getItem(manualKey),meta:JSON.parse(localStorage.getItem(syncKey)),transactions:data.transactions
+  }),{syncKey,manualKey});
+  assert.deepEqual(blocked,{main:null,backup:{synthetic:'preserve'},manual:null,meta:lock,transactions:[]});
+  assert.ok(requests.every(method=>method==='GET'));
+  const captures=path.join(root,'artifacts','ui-audit');
+  fs.mkdirSync(captures,{recursive:true});
+  await page.screenshot({path:path.join(captures,'revisao-concorrente-hidratacao.png'),fullPage:true,animations:'disabled'});
+  await other.evaluate(key=>localStorage.removeItem(key),syncKey);
+  await clickAuthorize();
+  await page.waitForFunction(()=>data.transactions.some(row=>row.id==='synthetic-hydration'));
+  assert.deepEqual(await page.evaluate(()=>dbGet('main')),bank.data);
+  assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),manualKey),bank.manual);
+  assert.ok(requests.every(method=>method==='GET'));
+  console.log('Hidratação em duas abas: com revisão, main/manual/backup/metadados preservados. Sem revisão, autorização hidrata com zero PUT.');
+ }finally{await context.close()}
+}
+
 (async()=>{
  const server=http.createServer(serve);
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  let browser;
  try{
   browser=await chromium.launch(launchOptions());
+  await verifyConcurrentHydration(browser,'http://127.0.0.1:'+server.address().port);
   for(const width of [1440,390]){
    const context=await browser.newContext({viewport:{width,height:900}});
    const page=await context.newPage();

@@ -1,6 +1,7 @@
 /* App-owned private database. Source documents are read only on explicit import. */
 'use strict';
 const APP_STATE_FILE='controle-financeiro-app.json',APP_SYNC_KEY='controle-financeiro-sync-v1';
+const APP_RECONCILIATION_LOCK='controle-financeiro-reconciliation';
 let appSync=loadJson(APP_SYNC_KEY,{etag:'',dirty:false}),appRemote=null,appSyncTask=null,appSaveTimer,appReady=false,appLoading=false,appRevision=0,appLastCheck=0,appSignature='',appSyncStatus='Dados deste dispositivo';
 function appStateData(){const result={...data};for(const key of ['constructionSnapshot','constructionStatus','constructionImportedAt','constructionItemId','constructionEtag','financingConfig','constructionSyncError','financialBridgeError'])delete result[key];return {schema:1,data:result,manual:structuredClone(manual)}}
 function appStateSignature(value=appStateData()){return JSON.stringify({data:value.data,manual:value.manual})}
@@ -22,9 +23,19 @@ function hasAppData(){return Object.values(data).some(value=>Array.isArray(value
 // Deliberately in memory: Microsoft consent and cached accounts are not operational authorization.
 let appWriteSession=null,appAuthorizationEpoch=0;
 function pauseAppWrites(){appAuthorizationEpoch++;appWriteSession=null;clearTimeout(appSaveTimer)}
-function appWriteEnabled(session=appWriteSession){
+function appWriteSessionIsActive(session){
  return !!session&&session===appWriteSession&&session.account===user&&!appStorageUnsafe&&!globalThis.InvoiceReviewIntegrated?.active&&
  (!appSync.reviewLocked&&!appConflictLocked||session.review&&appReconcileSending);
+}
+function appSharedReviewLocked(){
+ try{return !!persistedSyncMeta()?.reviewLocked}catch(error){throw appStorageFailure(error)}
+}
+function assertNoSharedAppReview(){
+ if(appSharedReviewLocked())throw Error('Outra aba está revisando a base. Gravação bloqueada.');
+}
+function appWriteEnabled(session=appWriteSession){
+ if(!appWriteSessionIsActive(session))return false;
+ try{return session.review||!appSharedReviewLocked()}catch{return false}
 }
 function scheduleAppSave(session=appWriteSession){
  clearTimeout(appSaveTimer);
@@ -77,7 +88,9 @@ async function readAppState({force=false}={}){
  const localStamp=await readAppStorageStamp();
  const value=await downloadAppState(item);
  if(account!==user||globalThis.InvoiceReviewIntegrated?.active)return false;
- if(localStamp.signature!==(await readAppStorageStamp()).signature||appStateSignature()!==readSignature)throw Error('Os dados locais mudaram durante a leitura da nuvem. Suas alterações foram preservadas; tente sincronizar novamente.');
+ const currentStamp=await readAppStorageStamp();
+ if(writeSession&&!writeSession.review)assertNoSharedAppReview();
+ if(localStamp.signature!==currentStamp.signature||appStateSignature()!==readSignature)throw Error('Os dados locais mudaram durante a leitura da nuvem. Suas alterações foram preservadas; tente sincronizar novamente.');
  if(appSync.dirty&&appSync.etag!==item.eTag){if(!appSync.pendingSignature||appStateSignature(value)!==appSync.pendingSignature)throw Error('Há alterações neste dispositivo e outra versão na nuvem. Abra Configurações para conferir as cópias.');
   if(appWriteEnabled(writeSession)){appSync.etag=item.eTag;delete appSync.pendingSignature;saveSyncMeta()}}
  if(!appSync.dirty&&(hasAppData()||localStamp.hasMain)){
@@ -95,17 +108,46 @@ async function readAppState({force=false}={}){
   appSyncStatus=appSync.dirty?'Alterações locais preservadas. Autorize a gravação para sincronizar.':'Cópia da nuvem conferida em modo somente leitura.';
   return false;
  }
- appLoading=true;try{if(hasAppData())await appDbBefore('before-cloud-sync',{data:structuredClone(data),manual:structuredClone(manual)});if(appStateSignature()!==readSignature)throw Error('Os dados locais mudaram durante a recuperação. Alterações preservadas.');const construction=Object.fromEntries(['constructionSnapshot','constructionStatus','constructionImportedAt','constructionItemId','constructionEtag','financingConfig'].filter(k=>data[k]!==undefined).map(k=>[k,data[k]]));data={...value.data,...construction};manual=structuredClone(value.manual);appManualBefore();invalidateModel();await appDbBefore('main',data);appLocalSavedAt=new Date().toISOString();appSync={etag:item.eTag,dirty:false};saveSyncMeta();appSignature=appStateSignature();appSyncStatus='Sincronizado com o OneDrive';render();return true}finally{appLoading=false;appChanged()}
+ // Serializa a hidratação com o início e a aplicação de uma revisão em outra aba.
+ if(!navigator.locks)throw Error('Este navegador não oferece bloqueio seguro entre abas. Nenhuma base foi carregada.');
+ return navigator.locks.request(APP_RECONCILIATION_LOCK,{ifAvailable:true},async lock=>{
+  if(!lock)throw Error('Outra aba está revisando ou carregando a base. Gravação bloqueada.');
+  assertNoSharedAppReview();
+  const storageStamp=await readAppStorageStamp();
+  if(storageStamp.signature!==localStamp.signature)throw Error('Os dados locais mudaram durante a recuperação. Alterações preservadas.');
+  const assertHydrationAllowed=()=>{
+   assertNoSharedAppReview();
+   if(!appWriteSessionIsActive(writeSession)||appStateSignature()!==readSignature)
+    throw Error('A sessão ou a base local mudou durante a recuperação. Alterações preservadas.');
+  };
+  const construction=Object.fromEntries(['constructionSnapshot','constructionStatus','constructionImportedAt','constructionItemId','constructionEtag','financingConfig'].filter(key=>data[key]!==undefined).map(key=>[key,data[key]]));
+  const next={...value.data,...construction};
+  appLoading=true;
+  try{
+   assertHydrationAllowed();
+   await appDbBefore('main',next,assertHydrationAllowed);
+   assertHydrationAllowed();
+   data=next;
+   manual=structuredClone(value.manual);
+   appManualBefore();
+   invalidateModel();
+   appLocalSavedAt=new Date().toISOString();
+   appSync={etag:item.eTag,dirty:false};
+   saveSyncMeta();
+   appSignature=appStateSignature();
+   appSyncStatus='Sincronizado com o OneDrive';
+   render();
+   return true;
+  }finally{appLoading=false}
+ });
 }
 async function saveAppState({allowCreate=false}={}){
  const session=appWriteSession;
- if(!appWriteEnabled(session)||!appReady||appLoading||!appSync.dirty||!user)return;if(appVersionConflict)throw Error('Compare as versões da base privada antes de gravar.');if(reportBusy){if(session.review)throw Error('Aguarde a importação terminar antes de aplicar.');scheduleAppSave(session);return}
+ if(!appWriteSessionIsActive(session)||!appReady||appLoading||!appSync.dirty||!user)return;if(appVersionConflict)throw Error('Compare as versões da base privada antes de gravar.');if(reportBusy){if(session.review)throw Error('Aguarde a importação terminar antes de aplicar.');scheduleAppSave(session);return}
  if(appSyncTask)return appSyncTask;
  const assertWritable=()=>{
-  if(!appWriteEnabled(session))throw Error('Autorização de gravação encerrada. Alterações locais preservadas.');
-  let persisted;
-  try{persisted=persistedSyncMeta()}catch(error){throw appStorageFailure(error)}
-  if(persisted?.reviewLocked&&!session.review)throw Error('Outra aba está revisando a base. Gravação bloqueada.');
+  if(!appWriteSessionIsActive(session))throw Error('Autorização de gravação encerrada. Alterações locais preservadas.');
+  if(!session.review)assertNoSharedAppReview();
  };
  appSyncTask=(async()=>{const revision=appRevision,current=await appStateMetadata();if((current?.eTag||'')!==(appSync.etag||''))throw Error('Outra sessão alterou a base. Suas alterações locais foram preservadas; confira em Configurações.');
   if(!current&&!allowCreate)throw Error('Arquivo remoto ausente. A criação exige autorização explícita.');
@@ -122,14 +164,18 @@ async function authorizeAppState(){
  if(globalThis.InvoiceReviewIntegrated?.active||appStorageUnsafe||appSync.reviewLocked||appConflictLocked)throw Error('Gravação bloqueada. Revise as cópias antes de sincronizar.');
  pauseAppWrites();
  const account=user,epoch=appAuthorizationEpoch;
+ assertNoSharedAppReview();
  const token=await constructionWriteToken(true);
+ assertNoSharedAppReview();
  if(!token||epoch!==appAuthorizationEpoch||!account||account!==user||globalThis.InvoiceReviewIntegrated?.active)throw Error('A sessão mudou. Autorize novamente.');
  const session={account};
  appWriteSession=session;
  try{
   if(appSyncTask)await appSyncTask;
   if(appReadTask)await appReadTask;
+  assertNoSharedAppReview();
   await readAppState({force:true});
+  assertNoSharedAppReview();
   if(!appWriteEnabled(session))return;
   if(!appRemote&&hasAppData()&&!appSync.etag&&!appVersionConflict){
    const absent=!(await appStateMetadata());
@@ -152,15 +198,21 @@ let appReadTask=null;const appReaderBefore=readAppState;readAppState=function(op
 
 let appConflictReview=null,appConflictLocked=false,appReconcileSending=false,appApplying=false;
 const conflictSaveBefore=saveAppState;saveAppState=async function(options){if((appConflictLocked||appSync.reviewLocked)&&!appReconcileSending)throw Error('Conciliação em revisão. Gravação bloqueada; exporte e revise as cópias.');return conflictSaveBefore(options)};
-async function renewReconciliationReadAccess(){
+async function publishAppReviewLock(){
  pauseAppWrites();
- appConflictLocked=true;appSync.reviewLocked=true;saveSyncMeta();
+ appConflictLocked=true;
+ const persistLock=()=>{appSync.reviewLocked=true;saveSyncMeta()};
+ if(navigator.locks)await navigator.locks.request(APP_RECONCILIATION_LOCK,{},persistLock);
+ else persistLock();
+}
+async function renewReconciliationReadAccess(){
+ await publishAppReviewLock();
  try{await readyAuth();const result=await auth.acquireTokenPopup({scopes:['User.Read','Files.Read'],...(user?{account:user}:{})});if(!result?.accessToken)throw Error('missing token');if(result.account){user=result.account;auth.setActiveAccount?.(user)}}catch{throw Error('Autenticação: renovação de leitura não concluída. Permita a janela Microsoft e tente novamente. Nenhuma gravação foi realizada.')}return comparePrivateBases();
 }
 async function comparePrivateBases(){if(appComparisonTask)return appComparisonTask;appComparisonTask=comparePrivateBasesRead();try{return await appComparisonTask}catch(error){if(error.code?.startsWith('GRAPH_')||error.code==='READ_AUTH_REQUIRED')throw error;const message=String(error.message||'');if(/URL de leitura|Download|download|transferir|Tempo de leitura|base mudou/i.test(message))throw Error('Download: leitura incompleta, URL indisponível/expirada ou versão alterada. Os dados locais foram preservados; compare novamente.');if(/base local mudou/.test(message))throw Error('Conciliação: a base local mudou durante a leitura. Compare novamente.');throw Error('Conciliação: comparação não concluída. Confira conexão, armazenamento e formato da base. Os dados locais foram preservados.')}finally{appComparisonTask=null;appComparisonProgress='';const el=$('comparisonProgress');if(el)el.textContent=''}}
 let appComparisonTask=null,appComparisonProgress='',appReviewPage=0;
 function compareBasesResponsive(local,cloud){if(typeof Worker==='undefined')return Promise.reject(Error('Comparação em segundo plano indisponível neste navegador.'));return new Promise((resolve,reject)=>{const worker=new Worker('./base-reconciliation-worker.js'),timer=setTimeout(()=>{worker.terminate();reject(Error('Tempo de comparação excedido.'))},180000);const finish=()=>{clearTimeout(timer);worker.terminate()};worker.onmessage=({data})=>{if(data.progress){appComparisonProgress='Comparando '+data.progress.processed+' de '+data.progress.total;const el=$('comparisonProgress');if(el)el.textContent=appComparisonProgress}else{finish();data.error?reject(Error('Comparação interrompida.')):resolve(data.report)}};worker.onerror=()=>{finish();reject(Error('Falha no processo de comparação.'))};try{worker.postMessage({local,cloud})}catch{finish();reject(Error('Não foi possível iniciar a comparação.'))}})}
-async function comparePrivateBasesRead(){pauseAppWrites();appConflictLocked=true;appSync.reviewLocked=true;saveSyncMeta();if(appSyncTask)await appSyncTask;const item=await appStateMetadata();if(!item)throw Error('Base da nuvem não encontrada. Nenhuma gravação realizada.');appComparisonProgress='Lendo e preparando comparação…';render();const local=structuredClone(appStateData()),signature=appStateSignature(local),cloud=await downloadAppState(item);if(appStateSignature()!==signature)throw Error('A base local mudou durante a comparação. Compare novamente.');const report=await compareBasesResponsive(local,cloud);if(appStateSignature()!==signature)throw Error('A base local mudou durante a comparação. Compare novamente.');appReviewPage=0;appConflictReview={local,cloud,etag:item.eTag,signature,report,choices:{}};render()}
+async function comparePrivateBasesRead(){await publishAppReviewLock();if(appSyncTask)await appSyncTask;const item=await appStateMetadata();if(!item)throw Error('Base da nuvem não encontrada. Nenhuma gravação realizada.');appComparisonProgress='Lendo e preparando comparação…';render();const local=structuredClone(appStateData()),signature=appStateSignature(local),cloud=await downloadAppState(item);if(appStateSignature()!==signature)throw Error('A base local mudou durante a comparação. Compare novamente.');const report=await compareBasesResponsive(local,cloud);if(appStateSignature()!==signature)throw Error('A base local mudou durante a comparação. Compare novamente.');appReviewPage=0;appConflictReview={local,cloud,etag:item.eTag,signature,report,choices:{}};render()}
 function serializeConflictExport(value){return new Promise((resolve,reject)=>{const worker=new Worker('./base-reconciliation-worker.js'),timer=setTimeout(()=>{worker.terminate();reject(Error('Exportação excedeu o tempo limite.'))},180000);const finish=()=>{clearTimeout(timer);worker.terminate()};worker.onmessage=({data})=>{finish();data.blob?resolve(data.blob):reject(Error('Falha na exportação.'))};worker.onerror=()=>{finish();reject(Error('Falha na exportação.'))};try{worker.postMessage({operation:'export',value})}catch{finish();reject(Error('Falha na exportação.'))}})}
 async function exportConflictCopy(kind){if(!appConflictReview)throw Error('Compare as bases primeiro.');let value=kind==='proposal'?BaseReconciliation.consolidate(appConflictReview.report,appConflictReview.choices):kind==='report'?appConflictReview.report:appConflictReview[kind];const url=URL.createObjectURL(await serializeConflictExport(value)),a=document.createElement('a');a.href=url;a.download='base-revisao-'+kind+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function conflictPreview(value){return JSON.stringify(value,(_,v)=>typeof v==='string'?v.slice(0,300):Array.isArray(v)?v.slice(0,3):v)}
@@ -169,7 +221,7 @@ const conflictAttachBefore=attach;attach=function(){conflictAttachBefore();$('re
 async function applyReviewedBase(){
  if(appComparisonTask)throw Error('Aguarde a comparação terminar antes de aplicar.');if(appApplying)throw Error('Aplicação já em andamento.');
  if(!navigator.locks)throw Error('Este navegador não oferece bloqueio seguro entre abas. Exporte as cópias e utilize um navegador compatível.');
- return navigator.locks.request('controle-financeiro-reconciliation',{ifAvailable:true},async lock=>{if(!lock)throw Error('Outra aba está aplicando uma conciliação. Aguarde e compare novamente.');appApplying=true;try{return await applyReviewedBaseLocked()}finally{appApplying=false}})
+ return navigator.locks.request(APP_RECONCILIATION_LOCK,{ifAvailable:true},async lock=>{if(!lock)throw Error('Outra aba está aplicando uma conciliação. Aguarde e compare novamente.');appApplying=true;try{return await applyReviewedBaseLocked()}finally{appApplying=false}})
 }
 async function applyReviewedBaseLocked(){
  const review=appConflictReview;if(!review)throw Error('Compare as bases primeiro.');
