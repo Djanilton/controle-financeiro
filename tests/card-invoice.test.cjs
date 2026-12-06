@@ -38,3 +38,18 @@ test('evidência de série valida limites oficiais e não inclui segredos',()=>{
 test('referência compartilhada repetida apenas no aplicativo também é ambígua',()=>{const d=one();d.bank.rows=[];d.application.rows.push({...d.application.rows[0],id:'second-local'});const r=run(d);assert.equal(r.counts.AMBIGUOUS,2);assert.equal(r.results.length,2)});
 
 test('JSON local também preserva o campo original inválido apenas na revisão privada',()=>{const d=one();d.bank.rows[0].dueDate='data-invalida';const r=run(d);assert.equal(r.results[0].bank.dueDate,null);assert.equal(r.results[0].bank.fields.dueDate,'INVALID');assert.equal(r.results[0].bank.sourceFields.dueDate,'data-invalida');assert.equal(d.bank.rows[0].dueDate,'data-invalida')});
+
+test('releitura rejeita conflito explícito no escopo e segredos no JSON textual',()=>{
+ const c=captured(),response=c.pages[0].response,payload=response.structuredContent;
+ for(const [key,value] of Object.entries({profileId:'other',cardId:'other',month:'2026-10',currency:'USD',scale:3})){
+  payload.data[key]=value;
+  assert.throws(()=>C.fromCapture(c,mapping()),/CAPTURE_RESPONSE_SCOPE_MISMATCH/);
+  delete payload.data[key];
+ }
+ payload.data.pagination.nextOffset=1;
+ assert.throws(()=>C.fromCapture(c,mapping()),/PAGINATION_CONTRADICTORY/);
+ delete payload.data.pagination.nextOffset;
+ delete response.structuredContent;
+ response.content=[{type:'text',text:JSON.stringify({...payload,pin:'synthetic-secret'})}];
+ assert.throws(()=>C.fromCapture(c,mapping()),/SECRET_FIELD_REJECTED/);
+});

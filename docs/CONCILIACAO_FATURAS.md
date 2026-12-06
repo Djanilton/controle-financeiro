@@ -161,3 +161,9 @@ Inspeção das definições disponíveis, sem execução: get_credit_card_transa
 ## Esclarecimento contratual posterior
 
 As perguntas históricas sobre ausência de refresh das duas listagens foram respondidas oficialmente. Elas não permanecem pendentes; autenticação/transporte, formatos concretos da conexão própria, mapeamentos de arquivos e validações privadas continuam separados. A garantia de snapshot não foi fornecida: igualdade de totais ou fim de paginação não a substitui. Preparação em branch independente do PR #8, conforme MCP_CONTRATO_LEITURA.md.
+
+## CF-AUD-REV010 — Comparar novamente com uma captura privada
+
+No histórico, reabra a revisão do cartão e da competência desejados. Em **Opções avançadas**, utilize o mapeamento revisado `captureMapping` do layout de origem. Selecione o arquivo `card-invoice-capture-v1` em **Nova fonte Minhas Finanças**, marque o consentimento e clique em **Comparar novamente por arquivo**. O mesmo campo continua aceitando o pacote normalizado de fatura.
+
+A comparação reutiliza a fatura salva. O arquivo precisa corresponder ao cartão, competência, moeda e escala da fatura, e às identidades remotas conhecidas na revisão anterior. A captura pode conter somente parte das páginas. Os registros observados entram na comparação e a cobertura continua parcial, inclusive quando a última página foi observada. Grava-se uma nova revisão no histórico privado local. Uma falha de leitura ou gravação conserva a revisão anterior. A consulta direta permanece desabilitada.

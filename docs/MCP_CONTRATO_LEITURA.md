@@ -72,3 +72,12 @@ O botão permanece desabilitado, preservando cartão local, perfil/cartão remot
 ## Rateios por categoria
 
 A confirmação monetária por ocorrência acima não estabelece o schema/unidade individual de `categorySplits`. O executor sintético preserva a saída sem completar esse contrato. O normalizador local legado e a conferência usam o módulo compartilhado descrito em MCP_MULTICATEGORIAS.md; o adaptador de capturas brutas mantém bloqueio específico e nenhuma nova chamada é autorizada por essa preparação.
+
+## CF-AUD-REV010 — Descoberta pública e transporte (06/12/2026)
+
+- O recurso protegido anuncia `https://mcp.minhasfinancas.app.br/` e o emissor `https://minhasfinancas.app.br/oauth`. Os metadados do emissor anunciam código de autorização, PKCE `S256`, `token_endpoint_auth_methods_supported: ["none"]`, escopo `finances:read` e endpoint de registro. O anúncio não confirma a aceitação de um registro nem de um callback específico.
+- O preflight de `/mcp` para a origem publicada `https://djanilton.github.io` respondeu HTTP 403 `ORIGIN_NOT_ALLOWED`. Os preflights de `/oauth/register` e `/oauth/token` não retornaram `Access-Control-Allow-Origin`. Foram usados somente GET de metadados e OPTIONS, sem registro, OAuth autenticado, `tools/list` autenticado ou consultas financeiras.
+- Para viabilizar consulta direta no Pages, solicitar ao fornecedor a origem exata permitida para MCP e OAuth, os cabeçalhos permitidos (`Authorization`, `Content-Type`, `MCP-Protocol-Version`, `Mcp-Session-Id`), exposição de `Mcp-Session-Id` se houver sessão, e cadastro ou registro público com a URI exata de callback. Se o fornecedor oferecer somente transporte servidor a servidor, um mediador privado depende de hospedagem autorizada, configuração OAuth própria e validação do fornecedor.
+- Em qualquer transporte validado, conferir `tools/list` antes da consulta. Exigir `requestUpdateOpenFinance: false` nas quatro ferramentas que suportam o controle e omitir o parâmetro em `get_credit_card_transactions` e `get_installment_series`. Usar o fluxo oficial de desbloqueio do perfil e consentimento separado para homologar uma fatura. A aplicação de observações MCP segue bloqueada.
+
+Fontes oficiais: [metadados do recurso](https://mcp.minhasfinancas.app.br/.well-known/oauth-protected-resource/mcp), [metadados do emissor](https://minhasfinancas.app.br/.well-known/oauth-authorization-server/oauth).
