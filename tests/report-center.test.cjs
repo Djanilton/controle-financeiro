@@ -67,15 +67,15 @@ test('classificações explícitas e IDs sobrevivem a linhas renumeradas; mudan�
  const c=harness();c.structuredClone=structuredClone;
  const header=['Descrição','Vencimento','Valor','Conta','Cartão','Recorrência','Parcelas'];
  const row=['Previsão sintética','2030-10-03',15,'Conta A','Cartão A','Fixa','1/2'];
- c.file=importFixture([[...header,'expenseType','Considerar como despesa'],[...row,'Classificação conferida','Não']]);
+ c.file=importFixture([[...header,'expenseType','Considerar como despesa'],[...row,'Prefixado personalizado','Não']]);
  await vm.runInContext('importReportBuffer(file,"despesas.xlsx")',c);
  const id=snapshot(c,'data.transactions[0].id');
  c.file=importFixture([header,['Outra','2030-10-03',15,'Conta A','Cartão A'],row]);
  await vm.runInContext('importReportBuffer(file,"despesas.xlsx")',c);
  const rows=snapshot(c,'data.transactions'),retained=rows.find(tx=>tx.description===row[0]);
- assert.equal(retained.id,id);assert.equal(retained.expenseType,'Classificação conferida');assert.equal(retained.considerExpense,'Não');
+ assert.equal(retained.id,id);assert.equal(retained.expenseType,'Prefixado personalizado');assert.equal(retained.considerExpense,'Não');
  assert.equal(new Set(rows.map(tx=>tx.id)).size,2);
- assert.equal(snapshot(c,'Model.enrich(data.transactions).find(row=>row.id==='+JSON.stringify(id)+')').expenseType,'Classificação conferida');
+ assert.equal(snapshot(c,'Model.enrich(data.transactions).find(row=>row.id==='+JSON.stringify(id)+')').expenseType,'Prefixado personalizado');
  assert.equal(snapshot(c,'Core.filterTransactions(Model.enrich(data.transactions),{considerExpense:"Não"}).length'),1);
  c.file=importFixture([[...header,'Tipo de Despesa','Considerar Despesa'],[...row,'Variável','Sim']]);
  await vm.runInContext('importReportBuffer(file,"despesas.xlsx")',c);
