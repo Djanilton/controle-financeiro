@@ -51,3 +51,29 @@ test('33 mil previsões renumeradas geram propostas sem duplicar ocorrências',(
  assert.throws(()=>R.consolidate(report,{}),/não resolvidos/);
  assert.deepEqual(R.consolidate(report,Object.fromEntries(report.differences.map(({id})=>[id,'local']))),local);
 });
+
+const imported=transactions=>({data:{transactions:[],transactionImports:{Despesa:{transactions}}},manual:{transactions:[]}});
+test('grupo integral de camada mantém a multiplicidade e os IDs sem pareamento por posição',()=>{
+ const rows=[{...tx('l1',12),dueDate:'2030-02-01',unknown:{preserve:true}},{...tx('l2',12),dueDate:'2030-02-01',unknown:{preserve:true}}];
+ const local=imported(rows),cloud=imported(rows.map((r,i)=>({...r,id:'c'+i})).reverse());
+ const report=R.compare(local,cloud);
+ const [group]=report.differences;
+ assert.deepEqual(report.differences.map(d=>[d.type,d.count]),[['grupo-equivalente',2]]);
+ assert.throws(()=>R.consolidate(report,{[group.id]:'cloud'}),/não resolvidos/);
+ assert.deepEqual(R.consolidate(report,R.keepLocalGroup(report,[group.id],{}).choices),local);
+ assert.equal(R.compare(local,R.consolidate(report,{[group.id]:'local'})).differences.length,0);
+ for(const different of [cloud.data.transactionImports.Despesa.transactions.slice(1),[{...rows[0],id:'another',amount:13},{...rows[1],id:'changed'}],rows.map(r=>({...r,id:'duplicate'})),rows.map((r,i)=>({...r,id:'identity'+i,seriesId:'opaque-series'}))]){
+  assert.ok(R.compare(local,imported(different)).differences.every(d=>d.type!=='grupo-equivalente'));
+ }
+ assert.ok(R.compare(rows,rows.map((r,i)=>({...r,id:'other'+i}))).differences.every(d=>d.type==='ambiguo'));
+});
+test('grupo mantém escolha explícita, recusa exclusão e resume valores sem inferir zero',()=>{
+ const first={...tx('one',5),dueDate:'2030-02-01',account:'Test'};
+ const second={...first,id:'two',amount:null};
+ const a=imported([first,second]),b=imported([{...first,amount:6}]);
+ const report=R.compare(a,b);
+ const [changed,exclusive]=report.differences;
+ assert.deepEqual(R.keepLocalGroup(report,[changed.id],{[changed.id]:'cloud'}),{choices:{[changed.id]:'cloud'},added:0});
+ assert.throws(()=>R.keepLocalGroup(report,[changed.id,exclusive.id],{}),/individual/);
+ assert.deepEqual(R.summarize(a).map(({count,minor,unknown})=>[count,minor,unknown]),[[2,500,1]]);
+});

@@ -46,9 +46,9 @@ test('nova consulta recupera URL expirada sem sobrescrever dados na falha',async
 test('revisão bloqueia envio mesmo após recarga de metadados',async()=>{const h=harness({remote:true});await vm.runInContext('init();appSync.reviewLocked=true;appSync.dirty=true',h.ctx);await assert.rejects(vm.runInContext('saveAppState()',h.ctx),/Conciliação/);assert.equal(h.writes.length,0)});
 test('falha de rede na comparação mantém bloqueio e dados',async()=>{const h=harness({remote:true});h.ctx.graph=async()=>{throw Error('rede indisponível')};await assert.rejects(vm.runInContext('comparePrivateBases()',h.ctx),/conexão/);assert.equal(h.ctx.data.transactions[0].id,'local');assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true);assert.equal(h.writes.length,0)});
 
-test('aplicação recusa versão da nuvem alterada após comparação',async()=>{const h=harness({remote:true});h.ctx.BaseReconciliation=require('../base-reconciliation.js');await vm.runInContext('comparePrivateBases();',h.ctx);await vm.runInContext('for(const d of appConflictReview.report.differences)appConflictReview.choices[d.id]="local"',h.ctx);h.ctx.graph=async()=>({json:async()=>({id:'app-file',eTag:'new'})});await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/nuvem mudou/);assert.equal(h.writes.length,0);assert.equal(h.ctx.data.transactions[0].id,'local')});
-test('sem confirmação aplicação não altera dados nem grava',async()=>{const h=harness({remote:true});h.ctx.BaseReconciliation=require('../base-reconciliation.js');await vm.runInContext('comparePrivateBases()',h.ctx);await vm.runInContext('for(const d of appConflictReview.report.differences)appConflictReview.choices[d.id]="local"',h.ctx);h.ctx.confirm=()=>false;await vm.runInContext('applyReviewedBase()',h.ctx);assert.equal(h.writes.length,0);assert.equal(h.ctx.data.transactions[0].id,'local')});
-async function reviewedHarness(options={}){const h=harness({remote:true,...options});h.ctx.BaseReconciliation=require('../base-reconciliation.js');await vm.runInContext('appReady=true;appSignature=appStateSignature();comparePrivateBases()',h.ctx);await vm.runInContext('for(const d of appConflictReview.report.differences)appConflictReview.choices[d.id]="local"',h.ctx);return h}
+test('aplicação recusa versão da nuvem alterada após comparação',async()=>{const h=harness({remote:true});h.ctx.BaseReconciliation=require('../base-reconciliation.js');await vm.runInContext('comparePrivateBases();',h.ctx);await vm.runInContext('for(const d of appConflictReview.report.differences)appConflictReview.choices[d.id]="local";prepareReviewPlan()',h.ctx);h.ctx.graph=async()=>({json:async()=>({id:'app-file',eTag:'new'})});await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/nuvem mudou/);assert.equal(h.writes.length,0);assert.equal(h.ctx.data.transactions[0].id,'local')});
+test('sem confirmação aplicação não altera dados nem grava',async()=>{const h=harness({remote:true});h.ctx.BaseReconciliation=require('../base-reconciliation.js');await vm.runInContext('comparePrivateBases()',h.ctx);await vm.runInContext('for(const d of appConflictReview.report.differences)appConflictReview.choices[d.id]="local";prepareReviewPlan()',h.ctx);h.ctx.confirm=()=>false;await vm.runInContext('applyReviewedBase()',h.ctx);assert.equal(h.writes.length,0);assert.equal(h.ctx.data.transactions[0].id,'local')});
+async function reviewedHarness(options={}){const h=harness({remote:true,...options});h.ctx.BaseReconciliation=require('../base-reconciliation.js');await vm.runInContext('appReady=true;appSignature=appStateSignature();comparePrivateBases()',h.ctx);await vm.runInContext('for(const d of appConflictReview.report.differences)appConflictReview.choices[d.id]="local";prepareReviewPlan()',h.ctx);return h}
 for(const key of ['reconciliation-journal','main'])test('falha IndexedDB em '+key+' bloqueia aplicação sem envio',async()=>{const h=await reviewedHarness({failKey:key});await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/interrompida/);assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true)});
 test('falha localStorage antes da aplicação não envia',async()=>{const h=await reviewedHarness();h.ctx.localStorage.setItem=()=>{throw Error('quota')};await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx));assert.equal(h.writes.length,0);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true)});
 for(const mode of ['network','uncertain'])test('falha remota '+mode+' preserva bloqueio e proposta',async()=>{const h=await reviewedHarness(),original=h.ctx.authorizedWrite;h.ctx.authorizedWrite=async(...args)=>{if(args[0].includes('backup'))return original(...args);if(mode==='uncertain')await original(...args);throw Error('resposta perdida')};await assert.rejects(vm.runInContext('applyReviewedBase()',h.ctx),/interrompida/);assert.equal(vm.runInContext('appSync.reviewLocked',h.ctx),true);assert.equal(h.ctx.data.transactions.length,1);assert.notEqual(vm.runInContext('appSyncStatus',h.ctx),'Sincronizado com o OneDrive')});
@@ -312,4 +312,20 @@ test('pedido já entregue mantém o payload anterior e revisão bloqueia novos e
  assert.equal(h.writes[1].value.data.transactionImportConflicts,undefined);
  assert.equal(h.ctx.data.transactions[0].amount,41);
  assert.equal(vm.runInContext('appSync.dirty&&appSync.etag==="saved"',h.ctx),true);
+});
+
+test('plano agrupado exige conferência e invalida escolhas, cópia e ETag alterados',async()=>{
+ const h=await reviewedHarness(),run=code=>vm.runInContext(code,h.ctx);
+ run('appConflictReview.choiceHistory=[{action:"prefer-local"}];delete appConflictReview.plan');
+ await assert.rejects(run('applyReviewedBase()'),/confira o plano/);
+ run('prepareReviewPlan(); appConflictReview.choices.extra="local"');
+ await assert.rejects(run('applyReviewedBase()'),/confira o plano/);
+ run('delete appConflictReview.choices.extra; prepareReviewPlan(); appConflictReview.cloud.data.transactions[0].amount=33');
+ await assert.rejects(run('applyReviewedBase()'),/cópia comparada/);
+ await run('comparePrivateBases()');
+ run('for(const d of appConflictReview.report.differences)appConflictReview.choices[d.id]="local"; appConflictReview.choiceHistory=[{action:"prefer-local"}];prepareReviewPlan()');
+ h.ctx.graph=async()=>({json:async()=>({id:'app-file',eTag:'stale'})});
+ await assert.rejects(run('applyReviewedBase()'),/nuvem mudou/);
+ assert.equal(h.writes.length,0);
+ assert.ok(!h.localWrites.some(write=>write.key==='main'));
 });

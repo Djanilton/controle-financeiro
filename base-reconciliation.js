@@ -29,6 +29,42 @@ function buckets(rows,keys,available){
  }
  return result;
 }
+function layerRowKey(row){
+ if(!object(row)||!(present(row.id)||Number.isFinite(row.id))||!present(row.description)||!present(row.dueDate||row.date)||!Number.isFinite(row.cashAmount??row.amount))return [];
+ if(['minhasFinancas','remoteId','profileId','splitId','originId','seriesId','recurringId','templateId','categoryAllocation','categoryAllocations'].some(key=>row[key]!=null))return [];
+ const {id,...fields}=row;
+ return [stable(fields)];
+}
+function canKeepLocalInGroup(difference){
+ if(difference.type==='grupo-equivalente')return true;
+ return ['alterado-ou-conflitante','candidato-financeiro'].includes(difference.type)&&
+  /^base\/(?:data\/transactions|data\/transactionImports\/[^/]+\/transactions|transactions)\/\d+$/.test(difference.id)&&
+  !!difference.local&&!!difference.cloud;
+}
+function keepLocalGroup(report,ids,previous){
+ const differences=new Map(report.differences.map(d=>[d.id,d]));
+ const result={...previous};
+ let added=0;
+ for(const id of new Set(ids)){
+  if(!canKeepLocalInGroup(differences.get(id)||{}))throw Error('O grupo contém decisão que exige revisão individual.');
+  if(!result[id]){result[id]='local';added++}
+ }
+ return {choices:result,added};
+}
+function summarize(value){
+ const rows=new Map();
+ for(const [scope,transactions] of [['operacional',value.data?.transactions],['manual',value.manual?.transactions],...Object.entries(value.data?.transactionImports||{}).map(([scope,layer])=>['camada '+scope,layer.transactions])]){
+  for(const t of transactions||[]){
+   const key=JSON.stringify([scope,t.kind||'Sem tipo',t.account||'Sem conta',String(t.dueDate||t.date||'').slice(0,7)||'Sem competência']);
+   if(!rows.has(key))rows.set(key,{key,count:0,minor:0,unknown:0});
+   const row=rows.get(key),amount=t.cashAmount??t.amount,minor=Math.round(amount*100);
+   row.count++;
+   if(typeof amount==='number'&&Number.isSafeInteger(minor)&&minor/100===amount&&Number.isSafeInteger(row.minor+minor))row.minor+=minor;
+   else row.unknown++;
+  }
+ }
+ return [...rows.values()];
+}
 function compare(local,cloud,onProgress=()=>{}){
  const differences=[],shared=[];
  function compareArray(a,b,path){
@@ -88,6 +124,19 @@ function compare(local,cloud,onProgress=()=>{}){
    }
   }
   pair(identities,true);
+  if(/^base\/(?:data\/)?transactionImports\/[^/]+\/transactions$/.test(path)){
+   const eligible=(row,index)=>identities(row).length===1&&index.get(identities(row)[0])?.length===1;
+   const left=buckets(a,layerRowKey,i=>!resolved.has(i)&&eligible(a[i],allLeft));
+   const right=buckets(b,layerRowKey,j=>!used.has(j)&&eligible(b[j],allRight));
+   for(const [key,group] of left){
+    const matches=right.get(key);
+    if(group.length<2||group.length!==matches?.length)continue;
+    // A group decision keeps the entire local multiset and never pairs its IDs.
+    mark(group[0],{type:'grupo-equivalente',local:a[group[0]],cloud:b[matches[0]],count:group.length});
+    for(const i of group.slice(1)){resolved.add(i);out[i]=copy(a[i])}
+    for(const j of matches)used.add(j);
+   }
+  }
   pair(business,false);
   for(let i=0;i<a.length;i++)if(!resolved.has(i))mark(i,{type:'exclusivo-local-ou-exclusao',local:a[i]});
   for(let j=0;j<b.length;j++)if(!used.has(j)){
@@ -112,7 +161,7 @@ function consolidate(report,choices){
  function resolve(x){
   if(object(x)&&Object.keys(x).length===1&&byId.has(x.__review)){
    const d=byId.get(x.__review),choice=choices[d.id];
-   if(!['local','cloud'].includes(choice))throw Error('Existem conflitos não resolvidos.');
+   if(!['local','cloud'].includes(choice)||d.type==='grupo-equivalente'&&choice!=='local')throw Error('Existem conflitos não resolvidos.');
    return copy(d[choice]);
   }
   if(Array.isArray(x))return x.map(resolve).filter(x=>x!==undefined);
@@ -121,5 +170,5 @@ function consolidate(report,choices){
  }
  return resolve(report.draft);
 }
-const api={compare,consolidate};if(typeof module==='object')module.exports=api;else root.BaseReconciliation=api;
+const api={compare,consolidate,canKeepLocalInGroup,keepLocalGroup,summarize};if(typeof module==='object')module.exports=api;else root.BaseReconciliation=api;
 })(globalThis);
