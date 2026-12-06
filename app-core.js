@@ -12,12 +12,13 @@
     expenseType:['Tipo de Despesa','expenseType'],
     considerExpense:['Considerar Despesa','Considerar como despesa','considerExpense']
   };
+  const expenseFlag=value=>typeof value==='boolean'?(value?'Sim':'Não'):String(value??'');
   function transactionFieldEvidence(row){
     const headers=new Map(Object.keys(row).map(key=>[normalize(key),key]));
     return Object.fromEntries(Object.entries(transactionHeaders).map(([field,aliases])=>{
       const keys=aliases.map(alias=>headers.get(normalize(alias))).filter(key=>key!==undefined);
       const raw=keys.map(key=>row[key]).filter(value=>value!=null&&String(value).trim()!=='');
-      const values=new Set(raw.map(value=>field==='paymentDate'?excelDate(value):normalize(value)));
+      const values=new Set(raw.map(value=>field==='paymentDate'?excelDate(value):normalize(field==='considerExpense'?expenseFlag(value):value)));
       return [field,{state:!keys.length?'absent':!raw.length?'blank':values.size!==1||values.has('')?'invalid':'explicit',...(raw.length?{raw}:{})}];
     }));
   }
@@ -29,7 +30,7 @@
     const date=paymentDate||dueDate||postedDate;
     const description=String(pick(row,'Descrição','Descrição_Ori','Descricao','Histórico','Historico')||`${kind} ${index+1}`);
     const cashAmount=number(pick(row,'Valor','Valor (R$)','Total')),amount=Math.abs(cashAmount);
-    return {id:`${normalize(kind)}-${index}-${date}-${amount}`,kind,date,cashAmount,postedDate,dueDate,paymentDate,description,amount,category:String(pick(row,'Categoria')||''),subcategory:String(pick(row,'Subcategoria')||''),account:String(pick(row,isTransfer?'Conta Origem':'Conta',...(isTransfer?['Conta de origem','Origem']:[]),'Conta')||''),destination:String(pick(row,'Conta Destino','Conta de destino','Destino')||''),card:String(pick(row,'Cartão','Cartao')||''),expenseType:String(pick(row,...transactionHeaders.expenseType)||''),considerExpense:String(pick(row,...transactionHeaders.considerExpense)||''),status:String(pick(row,...transactionHeaders.status)||(paymentDate?'Efetivada':'Pendente')),recurrence:String(pick(row,'Recorrência','Recorrencia')||''),installments:String(pick(row,'Parcelas')||''),notes:String(pick(row,'Observação','Observacao')||''),source:'Planilha',...(fieldEvidence?{importFieldEvidence:transactionFieldEvidence(row)}:{})};
+    return {id:`${normalize(kind)}-${index}-${date}-${amount}`,kind,date,cashAmount,postedDate,dueDate,paymentDate,description,amount,category:String(pick(row,'Categoria')||''),subcategory:String(pick(row,'Subcategoria')||''),account:String(pick(row,isTransfer?'Conta Origem':'Conta',...(isTransfer?['Conta de origem','Origem']:[]),'Conta')||''),destination:String(pick(row,'Conta Destino','Conta de destino','Destino')||''),card:String(pick(row,'Cartão','Cartao')||''),expenseType:String(pick(row,...transactionHeaders.expenseType)||''),considerExpense:expenseFlag(pick(row,...transactionHeaders.considerExpense)),status:String(pick(row,...transactionHeaders.status)||(paymentDate?'Efetivada':'Pendente')),recurrence:String(pick(row,'Recorrência','Recorrencia')||''),installments:String(pick(row,'Parcelas')||''),notes:String(pick(row,'Observação','Observacao')||''),source:'Planilha',...(fieldEvidence?{importFieldEvidence:transactionFieldEvidence(row)}:{})};
   }
   function seriesRow(row){
     const date=excelDate(pick(row,'Mês','Mes','Data'));

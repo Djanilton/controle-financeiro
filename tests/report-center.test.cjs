@@ -138,3 +138,13 @@ test('revisão iniciada durante leitura local impede inclusive a persistência d
  assert.deepEqual(snapshot(c,'data'),before);
  assert.equal(vm.runInContext('writes',c),0);
 });
+
+test('campo booleano falso do XLSX é escolha explícita de não considerar a despesa',async()=>{
+ const c=harness();c.structuredClone=structuredClone;
+ c.file=importFixture([['Descrição','Vencimento','Valor','Conta','considerExpense'],['Compra sintética','2030-09-01',10,'Conta',false]]);
+ await vm.runInContext('importReportBuffer(file,"despesas.xlsx")',c);
+ assert.equal(snapshot(c,'data.transactions[0].considerExpense'),'Não');
+ assert.equal(snapshot(c,'data.transactionImports.Despesa.transactions[0].importFieldEvidence.considerExpense.state'),'explicit');
+ assert.deepEqual(snapshot(c,'data.transactionImports.Despesa.transactions[0].importFieldEvidence.considerExpense.raw'),[false]);
+ assert.equal(snapshot(c,'Model.enrich(data.transactions)[0].considerExpense'),'Não');
+});
