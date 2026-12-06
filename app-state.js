@@ -224,11 +224,12 @@ async function renewReconciliationReadAccess(){
 }
 async function comparePrivateBases(){if(appComparisonTask)return appComparisonTask;appComparisonTask=comparePrivateBasesRead();try{return await appComparisonTask}catch(error){if(error.code?.startsWith('GRAPH_')||error.code==='READ_AUTH_REQUIRED')throw error;const message=String(error.message||'');if(/URL de leitura|Download|download|transferir|Tempo de leitura|base mudou/i.test(message))throw Error('Download: leitura incompleta, URL indisponível/expirada ou versão alterada. Os dados locais foram preservados; compare novamente.');if(/base local mudou/.test(message))throw Error('Conciliação: a base local mudou durante a leitura. Compare novamente.');throw Error('Conciliação: comparação não concluída. Confira conexão, armazenamento e formato da base. Os dados locais foram preservados.')}finally{appComparisonTask=null;appComparisonProgress='';const el=$('comparisonProgress');if(el)el.textContent=''}}
 let appComparisonTask=null,appComparisonProgress='',appReviewPage=0;
-function compareBasesResponsive(local,cloud){if(typeof Worker==='undefined')return Promise.reject(Error('Comparação em segundo plano indisponível neste navegador.'));return new Promise((resolve,reject)=>{const worker=new Worker('./base-reconciliation-worker.js?v=cf-aud-rev005'),timer=setTimeout(()=>{worker.terminate();reject(Error('Tempo de comparação excedido.'))},180000);const finish=()=>{clearTimeout(timer);worker.terminate()};worker.onmessage=({data})=>{if(data.progress){appComparisonProgress='Comparando '+data.progress.processed+' de '+data.progress.total;const el=$('comparisonProgress');if(el)el.textContent=appComparisonProgress}else{finish();data.error?reject(Error('Comparação interrompida.')):resolve(data.report)}};worker.onerror=()=>{finish();reject(Error('Falha no processo de comparação.'))};try{worker.postMessage({local,cloud})}catch{finish();reject(Error('Não foi possível iniciar a comparação.'))}})}
-async function comparePrivateBasesRead(){await publishAppReviewLock();if(appSyncTask)await appSyncTask;const item=await appStateMetadata();if(!item)throw Error('Base da nuvem não encontrada. Nenhuma gravação realizada.');appComparisonProgress='Lendo e preparando comparação…';render();const local=structuredClone(appStateData()),signature=appStateSignature(local),cloud=await downloadAppState(item);if(appStateSignature()!==signature)throw Error('A base local mudou durante a comparação. Compare novamente.');const report=await compareBasesResponsive(local,cloud);if(appStateSignature()!==signature)throw Error('A base local mudou durante a comparação. Compare novamente.');appReviewPage=0;appReviewFilters={scope:'operacional',type:'',month:''};appConflictReview={local,cloud,etag:item.eTag,signature,report,choices:{}};render()}
-function serializeConflictExport(value){return new Promise((resolve,reject)=>{const worker=new Worker('./base-reconciliation-worker.js?v=cf-aud-rev005'),timer=setTimeout(()=>{worker.terminate();reject(Error('Exportação excedeu o tempo limite.'))},180000);const finish=()=>{clearTimeout(timer);worker.terminate()};worker.onmessage=({data})=>{finish();data.blob?resolve(data.blob):reject(Error('Falha na exportação.'))};worker.onerror=()=>{finish();reject(Error('Falha na exportação.'))};try{worker.postMessage({operation:'export',value})}catch{finish();reject(Error('Falha na exportação.'))}})}
-async function exportConflictCopy(kind){if(!appConflictReview)throw Error('Compare as bases primeiro.');let value=kind==='proposal'?BaseReconciliation.consolidate(appConflictReview.report,appConflictReview.choices):kind==='report'?appConflictReview.report:appConflictReview[kind];const url=URL.createObjectURL(await serializeConflictExport(value)),a=document.createElement('a');a.href=url;a.download='base-revisao-'+kind+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function compareBasesResponsive(local,cloud){if(typeof Worker==='undefined')return Promise.reject(Error('Comparação em segundo plano indisponível neste navegador.'));return new Promise((resolve,reject)=>{const worker=new Worker('./base-reconciliation-worker.js?v=cf-aud-rev011'),timer=setTimeout(()=>{worker.terminate();reject(Error('Tempo de comparação excedido.'))},180000);const finish=()=>{clearTimeout(timer);worker.terminate()};worker.onmessage=({data})=>{if(data.progress){appComparisonProgress='Comparando '+data.progress.processed+' de '+data.progress.total;const el=$('comparisonProgress');if(el)el.textContent=appComparisonProgress}else{finish();data.error?reject(Error('Comparação interrompida.')):resolve(data.report)}};worker.onerror=()=>{finish();reject(Error('Falha no processo de comparação.'))};try{worker.postMessage({local,cloud})}catch{finish();reject(Error('Não foi possível iniciar a comparação.'))}})}
+async function comparePrivateBasesRead(){await publishAppReviewLock();if(appSyncTask)await appSyncTask;const item=await appStateMetadata();if(!item)throw Error('Base da nuvem não encontrada. Nenhuma gravação realizada.');if(typeof item.eTag!=='string'||!item.eTag.trim())throw Error('Versão da nuvem indisponível para revisão.');appComparisonProgress='Lendo e preparando comparação…';render();const local=structuredClone(appStateData()),signature=appStateSignature(local),cloud=await downloadAppState(item);if(appStateSignature()!==signature)throw Error('A base local mudou durante a comparação. Compare novamente.');const report=await compareBasesResponsive(local,cloud);if(appStateSignature()!==signature)throw Error('A base local mudou durante a comparação. Compare novamente.');appReviewPage=0;appReviewFilters={scope:'operacional',type:'',month:'',layer:''};appConflictReview={local,cloud,etag:item.eTag,signature,cloudSignature:JSON.stringify(cloud),report,choices:{},choiceHistory:[]};render()}
+function serializeConflictExport(value){return new Promise((resolve,reject)=>{const worker=new Worker('./base-reconciliation-worker.js?v=cf-aud-rev011'),timer=setTimeout(()=>{worker.terminate();reject(Error('Exportação excedeu o tempo limite.'))},180000);const finish=()=>{clearTimeout(timer);worker.terminate()};worker.onmessage=({data})=>{finish();data.blob?resolve(data.blob):reject(Error('Falha na exportação.'))};worker.onerror=()=>{finish();reject(Error('Falha na exportação.'))};try{worker.postMessage({operation:'export',value})}catch{finish();reject(Error('Falha na exportação.'))}})}
+async function exportConflictCopy(kind){if(!appConflictReview)throw Error('Compare as bases primeiro.');let value=kind==='proposal'?BaseReconciliation.consolidate(appConflictReview.report,appConflictReview.choices,{localReference:appConflictReview.localReference}):kind==='report'?appConflictReview.report:appConflictReview[kind];const url=URL.createObjectURL(await serializeConflictExport(value)),a=document.createElement('a');a.href=url;a.download='base-revisao-'+kind+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 const reviewTypes={
+ 'grupo-equivalente':'Grupo equivalente da camada',
  'alterado-ou-conflitante':'Alteração por identidade',
  'candidato-financeiro':'Candidato financeiro',
  'ambiguo':'Correspondência ambígua',
@@ -238,7 +239,7 @@ const reviewTypes={
 };
 const reviewScopes={operacional:'Transações operacionais',importacoes:'Camadas de importação',outros:'Outros dados'};
 const reviewFieldLabels={date:'Data',dueDate:'Vencimento',paymentDate:'Pagamento',postedDate:'Lançamento',description:'Descrição',amount:'Valor',cashAmount:'Valor com sinal',kind:'Natureza',card:'Cartão',account:'Conta',destination:'Conta destino',status:'Situação',expenseType:'Tipo de despesa',considerExpense:'Considerar despesa',minhasFinancas:'Vínculo Minhas Finanças',installments:'Parcelas'};
-let appReviewFilters={scope:'operacional',type:'',month:''};
+let appReviewFilters={scope:'operacional',type:'',month:'',layer:''};
 const reviewIndexes=new WeakMap();
 function reviewIndex(report){
  if(reviewIndexes.has(report))return reviewIndexes.get(report);
@@ -246,18 +247,108 @@ function reviewIndex(report){
   const path=difference.id;
   const scope=/^base\/(?:data\/)?transactionImport(?:s|Conflicts)(?:\/|$)/.test(path)?'importacoes':/^base\/(?:data\/|manual\/)?transactions(?:\/|$)/.test(path)?'operacional':'outros';
   const months=[difference.local,difference.cloud,...(difference.candidates||[])].map(row=>String(row?.dueDate||row?.date||row?.minhasFinancas?.occurrenceMonth||'').slice(0,7)).filter(month=>/^\d{4}-(0[1-9]|1[0-2])$/.test(month));
-  return {difference,index,scope,month:months[0]||'',months};
+  const layer=path.match(/^base\/(?:data\/)?transactionImports\/([^/]+)\/transactions(?:\/|$)/)?.[1]||'';
+  return {difference,index,scope,layer,month:months[0]||'',months};
  });
  rows.sort((a,b)=>a.month.localeCompare(b.month));
  const counts=Object.fromEntries(Object.keys(reviewTypes).map(type=>[type,0]));
  for(const {difference} of rows)counts[difference.type]=(counts[difference.type]||0)+1;
- const result={rows,counts,months:[...new Set(rows.flatMap(row=>row.months))].sort()};
+ const result={rows,counts,layers:[...new Set(rows.map(row=>row.layer).filter(Boolean))].sort(),months:[...new Set(rows.flatMap(row=>row.months))].sort()};
  reviewIndexes.set(report,result);return result;
 }
 function filteredReviewRows(report){
  return reviewIndex(report).rows.filter(row=>
-  row.scope===appReviewFilters.scope&&(!appReviewFilters.type||row.difference.type===appReviewFilters.type)&&
+  row.scope===appReviewFilters.scope&&(row.scope!=='importacoes'||!appReviewFilters.layer||row.layer===appReviewFilters.layer)&&(!appReviewFilters.type||row.difference.type===appReviewFilters.type)&&
   (!appReviewFilters.month||(appReviewFilters.month==='sem-competencia'?!row.month:row.months.includes(appReviewFilters.month))));
+}
+function reviewPlanBinding(review){
+ return {local:review.signature,cloud:review.cloudSignature,etag:review.etag,localReference:!!review.localReference,choices:JSON.stringify(Object.entries(review.choices).sort())};
+}
+function reviewBindingMatches(review,binding){
+ return appConflictReview===review&&!!binding&&binding.local===review.signature&&binding.cloud===JSON.stringify(review.cloud)&&
+  binding.etag===review.etag&&binding.localReference===!!review.localReference&&binding.choices===JSON.stringify(Object.entries(review.choices).sort());
+}
+function prepareReviewPlan(){
+ const review=appConflictReview;
+ if(appStateSignature()!==review.signature||review.cloudSignature&&JSON.stringify(review.cloud)!==review.cloudSignature)throw Error('Uma das cópias mudou. Compare novamente.');
+ const approved=validateAppState(BaseReconciliation.consolidate(review.report,review.choices,{localReference:review.localReference}));
+ const columns=[review.local,review.cloud,approved].map(BaseReconciliation.summarize);
+ const groups=new Map();
+ columns.forEach((column,index)=>column.forEach(row=>{
+  if(!groups.has(row.key))groups.set(row.key,[null,null,null]);
+  groups.get(row.key)[index]=row;
+ }));
+ review.plan={binding:reviewPlanBinding(review),groups,page:0,choiceHistory:structuredClone(review.choiceHistory||[])};
+ render();
+}
+function eligibleReviewGroup(rows){
+ const {scope,type,month,layer}=appReviewFilters;
+ if(!type||!month||scope==='outros'||scope==='importacoes'&&!layer)return [];
+ return rows.filter(row=>row.month===(month==='sem-competencia'?'':month)&&BaseReconciliation.canKeepLocalInGroup(row.difference));
+}
+function keepFilteredReviewLocal(){
+ const review=appConflictReview,{scope,type,month,layer}=appReviewFilters;
+ const ids=eligibleReviewGroup(filteredReviewRows(review.report)).map(row=>row.difference.id);
+ if(!ids.length)return;
+ if(!confirm('Manter a versão local para as '+ids.length+' diferenças elegíveis deste filtro? Escolhas individuais já feitas serão preservadas.'))return;
+ const result=BaseReconciliation.keepLocalGroup(review.report,ids,review.choices);
+ if(result.added){
+  review.choices=result.choices;delete review.plan;
+  (review.choiceHistory??=[]).push({action:'prefer-local',scope,type,month,layer,count:result.added,at:new Date().toISOString()});
+ }
+ render();
+}
+function setLocalReviewReference(enable){
+ const review=appConflictReview;if(!review||!!review.localReference===enable)return;
+ if(enable&&!confirm('Usar a base local integral como referência? Registros exclusivos da nuvem ficarão de fora salvo exceção individual. Isso pode retirar dados da cópia remota se você aplicar depois. A revisão ainda bloqueia ambiguidades.'))return;
+ review.localReference=enable;delete review.plan;
+ review.choiceHistory.push({action:enable?'local-reference':'disable-local-reference',at:new Date().toISOString()});
+ render();
+}
+function localReviewReferenceView(review,index){
+ const count=type=>index.counts[type]||0;
+ const omitted=index.rows.filter(({difference:d})=>d.type==='exclusivo-nuvem-ou-exclusao'&&review.choices[d.id]!=='cloud').length;
+ const overrides=index.rows.filter(({difference:d})=>review.choices[d.id]==='cloud').length;
+ return '<section class="callout"><h3>Base local integral como referência</h3><p>'+count('exclusivo-local-ou-exclusao')+' exclusivos locais e '+count('exclusivo-nuvem-ou-exclusao')+' exclusivos da nuvem. '+
+ count('ambiguo')+' ambiguidades continuam bloqueadas. Confira os totais por conta e competência no plano.</p>'+
+ (review.localReference?'<p>Política ativa. '+omitted+' exclusivos da nuvem ficam de fora da proposta. '+overrides+' escolhas explícitas pela nuvem serão respeitadas. Isso pode retirar registros da cópia remota se o plano for aplicado.</p><button class="secondary" id="disableLocalReviewReference">Remover política</button>':
+ '<button class="secondary" id="enableLocalReviewReference">Usar base local integral como referência</button>')+'</section>';
+}
+const REVIEW_DECISIONS_SCHEMA='base-review-decisions-v1';
+async function reviewCopyHashes(review){
+ const digest=async text=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+ return Promise.all([digest(review.signature),digest(review.cloudSignature)]);
+}
+async function exportReviewDecisions(){
+ const review=appConflictReview,binding=review?.plan?.binding;
+ if(!review||!reviewBindingMatches(review,binding))throw Error('Gere e confira o plano primeiro.');
+ const [local,cloud]=await reviewCopyHashes(review);
+ if(review.plan?.binding!==binding||!reviewBindingMatches(review,binding)||appStateSignature()!==review.signature)throw Error('A comparação mudou. Gere o plano novamente.');
+ const value={schema:REVIEW_DECISIONS_SCHEMA,local,cloud,etag:review.etag,localReference:binding.localReference,choices:Object.entries(review.choices).filter(([,choice])=>choice)};
+ const url=URL.createObjectURL(await serializeConflictExport(value)),a=document.createElement('a');
+ a.href=url;a.download='decisoes-conciliacao-privada.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function importReviewDecisions(file){
+ const review=appConflictReview,binding=review&&reviewPlanBinding(review);
+ if(!review||!file||file.size>5000000)throw Error('Escolha um arquivo de decisões após comparar as bases.');
+ const value=JSON.parse(await file.text());
+ if(!value||Object.keys(value).length!==6||value.schema!==REVIEW_DECISIONS_SCHEMA||typeof value.localReference!=='boolean'||typeof value.etag!=='string')throw Error('Formato de decisões não reconhecido.');
+ const [local,cloud]=await reviewCopyHashes(review);
+ if(value.local!==local||value.cloud!==cloud||value.etag!==review.etag||!reviewBindingMatches(review,binding)||appStateSignature()!==review.signature)throw Error('O arquivo pertence a outra revisão ou versão da nuvem.');
+ const choices=BaseReconciliation.importDecisions(review.report,value.choices);
+ if(!confirm('Carregar '+value.choices.length+' decisões privadas para revisão'+(value.localReference?' com a política de base local (exclusivos da nuvem podem ficar de fora)':'')+'? Confira as exceções e gere o plano antes de aplicar.'))return;
+ review.choices=choices;review.localReference=value.localReference;delete review.plan;
+ review.choiceHistory.push({action:'import-decisions',localReference:value.localReference,count:value.choices.length,at:new Date().toISOString()});
+ render();
+}
+function reviewPlanView(review){
+ const groups=review.plan?.groups;
+ if(!groups)return '';
+ const headings=['Local','Nuvem','Proposta'];
+ const summary=row=>row?row.count+' · '+(row.unknown?'total parcial '+money(row.minor/100)+' ('+row.unknown+' sem valor exato)':money(row.minor/100)):'0';
+ const start=review.plan.page*100;
+ const table=[...groups].slice(start,start+100).map(([key,rows])=>'<tr><th scope="row">'+esc(JSON.parse(key).join(' · '))+'</th>'+rows.map(row=>'<td>'+esc(summary(row))+'</td>').join('')+'</tr>').join('');
+ return '<details open id="reviewPlanSummary"><summary>Plano vinculado às duas cópias e à versão do OneDrive</summary><p>'+groups.size+' grupos de totais por área, tipo, conta e competência'+'.</p>'+(groups.size>100?'<div class="actions"><button class="secondary" data-review-plan-page="-1" '+(!start?'disabled':'')+'>Totais anteriores</button><span>'+String(start+1)+'–'+Math.min(start+100,groups.size)+' de '+groups.size+'</span><button class="secondary" data-review-plan-page="1" '+(start+100>=groups.size?'disabled':'')+'>Próximos totais</button></div>':'')+'<div class="table-wrap"><table><thead><tr><th>Grupo</th>'+headings.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+table+'</tbody></table></div></details>';
 }
 function reviewFieldValue(field,value){
  if(value==null||value==='')return '—';
@@ -271,6 +362,7 @@ function reviewSide(value){
  return '<strong>'+esc(value.description||value.kind||'Registro')+'</strong><dl class="review-fields">'+fields.filter(key=>value[key]!=null&&value[key]!=='').map(key=>'<dt>'+esc(reviewFieldLabels[key])+'</dt><dd>'+esc(reviewFieldValue(key,value[key]))+'</dd>').join('')+'</dl>';
 }
 function reviewDifferences(d){
+ if(d.type==='grupo-equivalente')return esc(d.count+' ocorrências equivalentes. Manter o conjunto e os IDs locais.');
  if(d.local===undefined||d.cloud===undefined)return esc(d.reason||(d.candidateCount?d.candidateCount+' candidatos':''));
  if(!d.local||!d.cloud||typeof d.local!=='object'||typeof d.cloud!=='object')return esc(d.id.split('/').at(-1));
  const keys=[...new Set([...Object.keys(d.local),...Object.keys(d.cloud)])].filter(key=>JSON.stringify(d.local[key])!==JSON.stringify(d.cloud[key]));
@@ -279,22 +371,23 @@ function reviewDifferences(d){
 function conflictReviewResults(review){
  const index=reviewIndex(review.report),rows=filteredReviewRows(review.report),start=appReviewPage*50,page=rows.slice(start,start+50);
  const select=(key,label,options)=>'<label class="filter-field"><span>'+label+'</span><select data-review-filter="'+key+'">'+Object.entries(options).map(([value,name])=>'<option value="'+esc(value)+'"'+(appReviewFilters[key]===value?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
- const filters=select('scope','Área',reviewScopes)+select('type','Tipo de diferença',{'':'Todos os tipos',...reviewTypes})+
+ const filters=select('scope','Área',reviewScopes)+(appReviewFilters.scope==='importacoes'?select('layer','Camada',{'':'Todas as camadas',...Object.fromEntries(index.layers.map(layer=>[layer,layer]))}):'')+select('type','Tipo de diferença',{'':'Todos os tipos',...reviewTypes})+
   select('month','Competência',{'':'Todas','sem-competencia':'Sem competência',...Object.fromEntries(index.months.map(month=>[month,monthName(month)]))});
  const summary=Object.entries(reviewTypes).map(([type,label])=>'<li>'+esc(label)+' <strong>'+index.counts[type]+'</strong></li>').join('');
  const body=page.map(({difference:d,index:i,month},offset)=>{
   const heading=!offset||page[offset-1].month!==month?'<tr class="review-month"><th scope="row" colspan="5">'+esc(month?monthName(month):'Sem competência')+'</th></tr>':'';
-  const choice=d.type==='ambiguo'?'<span class="fine">Revisão externa</span>':'<select data-review-choice="'+i+'" aria-label="Decisão '+(i+1)+'"><option value="">Revisar</option><option value="local" '+(review.choices[d.id]==='local'?'selected':'')+'>Local (ou exclusão)</option><option value="cloud" '+(review.choices[d.id]==='cloud'?'selected':'')+'>Nuvem (ou exclusão)</option></select>';
+  const choice=d.type==='ambiguo'?'<span class="fine">Revisão externa</span>':'<select data-review-choice="'+i+'" aria-label="Decisão '+(i+1)+'"><option value="">'+(review.localReference?'Pela política: manter local':'Revisar')+'</option><option value="local" '+(review.choices[d.id]==='local'?'selected':'')+'>'+(d.local===undefined?'Manter ausente (local)':'Manter local')+'</option>'+(d.type==='grupo-equivalente'?'':'<option value="cloud" '+(review.choices[d.id]==='cloud'?'selected':'')+'>'+(d.cloud===undefined?'Aceitar exclusão (nuvem)':'Usar nuvem')+'</option>')+'</select>';
   return heading+'<tr><td>'+esc(reviewTypes[d.type]||d.type)+'<details data-review-json="'+i+'"><summary>JSON da diferença</summary><pre class="review-json"></pre></details></td><td data-review-label="Local">'+reviewSide(d.local)+'</td><td data-review-label="Nuvem">'+(d.candidates?d.candidates.slice(0,3).map(reviewSide).join('<hr>'):reviewSide(d.cloud))+'</td><td data-review-label="Campos divergentes">'+reviewDifferences(d)+'</td><td data-review-label="Decisão">'+choice+'</td></tr>';
  }).join('');
- return '<p>'+review.report.differences.length+' diferenças. Sincronização bloqueada durante a revisão.</p><ul class="review-summary">'+summary+'</ul><div class="filter-panel">'+filters+'</div>'+
+ return '<p>'+review.report.differences.length+' diferenças. Sincronização bloqueada durante a revisão.</p><ul class="review-summary">'+summary+'</ul>'+localReviewReferenceView(review,index)+'<div class="filter-panel">'+filters+'</div>'+
+ (eligibleReviewGroup(rows).length?'<button class="secondary" id="keepFilteredReviewLocal">Manter local no grupo filtrado</button>':'')+
  '<div class="actions"><button class="secondary" id="reviewPrev" '+(!appReviewPage?'disabled':'')+'>Anterior</button><span>Página '+(appReviewPage+1)+' de '+Math.max(1,Math.ceil(rows.length/50))+' · '+rows.length+' diferenças filtradas</span><button class="secondary" id="reviewNext" '+(start+50>=rows.length?'disabled':'')+'>Próxima</button></div>'+
  (page.length?'<div class="table-wrap"><table class="review-table"><thead><tr><th scope="col">Diferença</th><th scope="col">Local</th><th scope="col">Nuvem</th><th scope="col">Campos divergentes</th><th scope="col">Decisão</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<p>Nenhuma diferença com esses filtros.</p>');
 }
 function conflictReviewView(){
  const review=appConflictReview;
  return '<article class="card"><h2>Conciliação da base privada</h2><p>Comparação somente de leitura. Guarde as cópias e relatórios com segurança. Sem base comum, um registro exclusivo pode representar exclusão.</p><p id="comparisonProgress" role="status">'+esc(appComparisonProgress)+'</p><div class="actions"><button class="secondary" id="comparePrivateBases">Comparar local e nuvem</button><button class="secondary" id="renewReconciliationReadAccess">Renovar acesso de leitura Microsoft</button></div>'+
- (review?conflictReviewResults(review)+'<div class="actions">'+Object.entries({local:'Exportar cópia local',cloud:'Exportar cópia da nuvem',report:'Exportar relatório JSON',proposal:'Exportar proposta'}).map(([key,label])=>'<button class="secondary" data-review-export="'+key+'">'+label+'</button>').join('')+'</div><p>A aplicação exige confirmação explícita e reconfere a versão da nuvem.</p>':'')+'</article>';
+ (review?conflictReviewResults(review)+reviewPlanView(review)+'<details id="reviewDecisions"><summary>Decisões privadas para a mesma comparação</summary><p>O arquivo contém decisões sobre diferenças observadas. Confira as exceções antes de aplicar.</p><label>Arquivo de decisões<input type="file" id="reviewDecisionsFile" accept=".json"></label><div class="actions"><button class="secondary" id="importReviewDecisions">Carregar decisões para revisão</button>'+(review.plan?'<button class="secondary" id="exportReviewDecisions">Exportar decisões do plano</button>':'')+'</div></details><div class="actions"><button class="secondary" id="prepareReviewPlan">Gerar plano e conferir totais</button>'+Object.entries({local:'Exportar cópia local',cloud:'Exportar cópia da nuvem',report:'Exportar relatório JSON',proposal:'Exportar proposta'}).map(([key,label])=>'<button class="secondary" data-review-export="'+key+'">'+label+'</button>').join('')+'</div><p>A aplicação exige confirmação explícita e reconfere a versão da nuvem.</p>':'')+'</article>';
 }
 const conflictAttachBefore=attach;
 attach=function(){
@@ -307,7 +400,22 @@ attach=function(){
   appReviewFilters[el.dataset.reviewFilter]=el.value;appReviewPage=0;render();
   document.querySelector('[data-review-filter="'+el.dataset.reviewFilter+'"]')?.focus();
  }));
- document.querySelectorAll('[data-review-choice]').forEach(el=>el.addEventListener('change',()=>{appConflictReview.choices[appConflictReview.report.differences[Number(el.dataset.reviewChoice)].id]=el.value}));
+ $('keepFilteredReviewLocal')?.addEventListener('click',()=>{try{keepFilteredReviewLocal()}catch(error){appSyncError(error)}});
+ document.querySelectorAll('[data-review-plan-page]').forEach(button=>button.addEventListener('click',()=>{
+  const plan=appConflictReview?.plan;if(!plan)return;
+  plan.page+=Number(button.dataset.reviewPlanPage);render();$('reviewPlanSummary')?.querySelector('summary')?.focus();
+ }));
+ $('importReviewDecisions')?.addEventListener('click',()=>importReviewDecisions($('reviewDecisionsFile')?.files[0]).catch(appSyncError));
+ $('exportReviewDecisions')?.addEventListener('click',()=>exportReviewDecisions().catch(appSyncError));
+ $('enableLocalReviewReference')?.addEventListener('click',()=>setLocalReviewReference(true));
+ $('disableLocalReviewReference')?.addEventListener('click',()=>setLocalReviewReference(false));
+ $('prepareReviewPlan')?.addEventListener('click',()=>{try{prepareReviewPlan()}catch(error){appSyncError(error)}});
+ document.querySelectorAll('[data-review-choice]').forEach(el=>el.addEventListener('change',()=>{
+  const review=appConflictReview,id=review.report.differences[Number(el.dataset.reviewChoice)].id;
+  review.choices[id]=el.value;delete review.plan;$('reviewPlanSummary')?.remove();
+  if($('applyReviewedBase'))$('applyReviewedBase').disabled=true;
+  (review.choiceHistory??=[]).push({action:'individual',id,choice:el.value,at:new Date().toISOString()});
+ }));
  document.querySelectorAll('[data-review-json]').forEach(el=>el.addEventListener('toggle',()=>{
   if(el.open)el.querySelector('pre').textContent=JSON.stringify(appConflictReview.report.differences[Number(el.dataset.reviewJson)],null,2);
  }));
@@ -321,7 +429,10 @@ async function applyReviewedBase(){
 async function applyReviewedBaseLocked(){
  assertNoPendingImportReview();
  const review=appConflictReview;if(!review)throw Error('Compare as bases primeiro.');
- const approved=validateAppState(BaseReconciliation.consolidate(review.report,review.choices));
+ const binding=review.plan?.binding,choices=structuredClone(review.choices);
+ if(review.cloudSignature&&JSON.stringify(review.cloud)!==review.cloudSignature)throw Error('A cópia comparada da nuvem mudou. Compare novamente.');
+ if(!reviewBindingMatches(review,review.plan?.binding))throw Error('Gere e confira o plano antes de aplicar.');
+ const approved=validateAppState(BaseReconciliation.consolidate(review.report,choices,{localReference:binding.localReference}));
  if(appStateSignature()!==review.signature)throw Error('A base local mudou. Compare novamente.');
  const item=await appStateMetadata();if(item?.eTag!==review.etag)throw Error('A nuvem mudou. Compare novamente.');
  if(!confirm('Aplicar a proposta revisada neste dispositivo e sincronizar com OneDrive? As duas cópias serão guardadas antes da gravação.'))return;
@@ -329,10 +440,10 @@ async function applyReviewedBaseLocked(){
  pauseAppWrites();
  const account=user,epoch=appAuthorizationEpoch;
  const token=await constructionWriteToken(true);
- if(!token||epoch!==appAuthorizationEpoch||!account||account!==user||globalThis.InvoiceReviewIntegrated?.active)throw Error('A sessão mudou. Compare novamente.');
+ if(!token||epoch!==appAuthorizationEpoch||!account||account!==user||globalThis.InvoiceReviewIntegrated?.active||review.plan?.binding!==binding||!reviewBindingMatches(review,binding))throw Error('A sessão mudou. Compare novamente.');
  const session={account,review:true};
  appWriteSession=session;
- const journal={stage:'prepared',local:review.local,cloud:review.cloud,approved,etag:review.etag,choices:structuredClone(review.choices)};
+ const journal={stage:'prepared',local:review.local,cloud:review.cloud,approved,etag:review.etag,localReference:binding.localReference,choices,choiceHistory:structuredClone(review.choiceHistory||[])};
  appSync.reviewLocked=true;appConflictLocked=true;
  try{
  saveSyncMeta();
@@ -340,7 +451,7 @@ async function applyReviewedBaseLocked(){
  await appDbBefore('before-reconciliation-'+Date.now(),journal);
  if(appStateSignature()!==review.signature)throw Error('A base local mudou durante o backup. Compare novamente.');
  const current=await appStateMetadata();if(appStateSignature()!==review.signature)throw Error('A base local mudou. Compare novamente.');if(current?.eTag!==review.etag)throw Error('A nuvem mudou durante o backup. Compare novamente.');
- if(appWriteSession!==session||account!==user||globalThis.InvoiceReviewIntegrated?.active)throw Error('A sessão mudou. Compare novamente.');
+ if(appWriteSession!==session||account!==user||globalThis.InvoiceReviewIntegrated?.active||review.plan?.binding!==binding||!reviewBindingMatches(review,binding))throw Error('A sessão ou o plano mudou. Compare novamente.');
  appLoading=true;
  const next={...data,...approved.data};await appDbBefore('main',next);manual=structuredClone(approved.manual);appManualBefore();data=next;appLocalSavedAt=new Date().toISOString();invalidateModel();appSync.etag=review.etag;appSync.dirty=true;appRemote={item:current,value:review.cloud};appRevision++;appSignature=appStateSignature();saveSyncMeta();
  await appDbBefore('reconciliation-journal',{...journal,stage:'local-applied'});
@@ -352,5 +463,5 @@ async function applyReviewedBaseLocked(){
 
 }
 async function exportReconciliationJournal(){const journal=await dbGet('reconciliation-journal');if(!journal||journal.stage==='complete')throw Error('Nenhuma recuperação pendente.');const url=URL.createObjectURL(new Blob([JSON.stringify(journal)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='conciliacao-recuperacao-privada.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function conflictApplyView(){return '<button id="exportReconciliationJournal">Exportar cópia de recuperação privada</button>'+(appConflictReview?'<article class="card"><button id="applyReviewedBase">Aplicar proposta revisada e sincronizar</button></article>':'')};
+function conflictApplyView(){return '<button id="exportReconciliationJournal">Exportar cópia de recuperação privada</button>'+(appConflictReview?'<article class="card"><button id="applyReviewedBase" '+(appConflictReview.plan?'':'disabled')+'>Aplicar proposta revisada e sincronizar</button></article>':'')};
 const reviewAttachBefore=attach;attach=function(){reviewAttachBefore();$('exportReconciliationJournal')?.addEventListener('click',()=>exportReconciliationJournal().catch(appSyncError));$('applyReviewedBase')?.addEventListener('click',()=>applyReviewedBase().catch(appSyncError))};
