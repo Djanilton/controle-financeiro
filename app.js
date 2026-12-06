@@ -113,7 +113,23 @@ async function graph(url,options={}){const access=await token(options.silent);le
 
 async function workbookFromBuffer(buffer,name){const book=readFinanceWorkbook(buffer);const mapped=Core.mapReport(book,XLSX,name);mergeImport(mapped,book.SheetNames.length>3)}
 async function findOneDriveItem(pathOrName,wantFolder=false){if(pathOrName.includes('/')){const r=await graph(`/me/drive/root:/${graphPath(pathOrName)}`);return r.json()}const r=await graph(`/me/drive/root/search(q='${encodeURIComponent(pathOrName.replace(/'/g,"''"))}')?$top=100`),items=(await r.json()).value;return items.find(x=>x.name===pathOrName&&(wantFolder?!!x.folder:!!x.file))}
-async function importOneDriveWorkbook(){try{toast('Procurando a planilha no OneDrive…');const item=await findOneDriveItem(settings.workbookPath);if(!item)throw Error('Planilha não encontrada. Confira o nome ou caminho em Configurações.');const r=await graph(`/me/drive/items/${encodeURIComponent(item.id)}/content`);await workbookFromBuffer(await r.arrayBuffer(),item.name);await dbSet('main',data);render();toast('Controle das finanças atualizado pelo OneDrive.')}catch(e){toast(`Importação: ${e.message}`)}}
+async function importOneDriveWorkbook(){
+ try{
+  toast('Procurando a planilha no OneDrive…');
+  const item=await findOneDriveItem(settings.workbookPath);
+  if(!item)throw Error('Planilha não encontrada. Confira o nome ou caminho em Configurações.');
+  const response=await graph('/me/drive/items/'+encodeURIComponent(item.id)+'/content');
+  const outcome=await workbookFromBuffer(await response.arrayBuffer(),item.name);
+  if(typeof REPORT_REVIEW_PENDING!=='undefined'&&outcome===REPORT_REVIEW_PENDING){
+   assertTransactionImportAllowed();
+   await dbSet('main',data,assertTransactionImportAllowed,{localOnly:true});
+   render();toast('Importação pendente de revisão. Confira as evidências em Importações.');
+   return outcome;
+  }
+  await dbSet('main',data);render();toast('Controle das finanças atualizado pelo OneDrive.');
+  return true;
+ }catch(error){toast('Importação: '+error.message)}
+}
 function reportType(name){const n=Core.normalize(name);return ['despesa','receita','transfer','neos','inss','fgts'].find(x=>n.includes(x))||''}
 async function importOneDriveReports(){try{toast('Procurando os relatórios mais recentes…');const folder=await findOneDriveItem(settings.reportsFolder,true);if(!folder)throw Error('Pasta de relatórios não encontrada. Confira o nome ou caminho em Configurações.');const r=await graph(`/me/drive/items/${encodeURIComponent(folder.id)}/children?$top=200&$select=id,name,lastModifiedDateTime,file`),list=(await r.json()).value.filter(x=>/\.(xlsx|xlsm|xls|csv)$/i.test(x.name));const latest=new Map();for(const item of list.sort((a,b)=>b.lastModifiedDateTime.localeCompare(a.lastModifiedDateTime))){const type=reportType(item.name);if(type&&!latest.has(type))latest.set(type,item)}if(!latest.size)throw Error('Nenhum relatório Excel ou CSV reconhecido na pasta.');for(const item of latest.values()){toast(`Importando ${item.name}…`);const file=await graph(`/me/drive/items/${encodeURIComponent(item.id)}/content`);await workbookFromBuffer(await file.arrayBuffer(),item.name)}await dbSet('main',data);render();toast(`${latest.size} relatórios recentes importados do OneDrive.`)}catch(e){toast(`Relatórios: ${e.message}`)}}
 function saveSettingsForm(e){e.preventDefault();const before=settings.clientId;settings={...settings,...formData(e.currentTarget)};saveSettings();if(before!==settings.clientId){auth=null;user=null;authRedirectHandled=false}render();toast('Configurações salvas neste navegador.')}

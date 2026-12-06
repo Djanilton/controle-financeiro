@@ -43,7 +43,13 @@ function scheduleAppSave(session=appWriteSession){
 }
 function appChanged(){if(globalThis.InvoiceReviewIntegrated?.active)return;if(!appReady||appLoading)return;const signature=appStateSignature();if(signature===appSignature)return;appSignature=signature;appRevision++;appSync.dirty=true;saveSyncMeta();scheduleAppSave()}
 function appSyncError(e){if(appStorageUnsafe){toast(appSyncStatus);return}const status=e.message||String(e);if(appSyncStatus!==status){appSyncStatus=status;toast(status)}}
-const appDbBefore=dbSet;dbSet=async function(key,value){if(key==='main')appChanged();try{await appDbBefore(key,value);if(key==='main')appLocalSavedAt=new Date().toISOString()}catch(error){throw appStorageFailure(error)}};
+const appDbBefore=dbSet;
+dbSet=async function(key,value,beforeWrite,{localOnly=false}={}){
+ if(key==='main'&&!localOnly&&!beforeWrite)appChanged();
+ try{await appDbBefore(key,value,beforeWrite);if(key==='main')appLocalSavedAt=new Date().toISOString()}
+ catch(error){if(error.code==='REIMPORT_REVIEW_LOCKED')throw error;throw appStorageFailure(error)}
+ if(key==='main'&&!localOnly&&beforeWrite)appChanged();
+};
 const appManualBefore=saveManual;saveManual=function(){try{appManualBefore();appLocalSavedAt=new Date().toISOString();appChanged()}catch(error){throw appStorageFailure(error)}};
 const sourcesWorkbookBefore=importOneDriveWorkbook;importOneDriveWorkbook=async function(event){if(!event)return;return sourcesWorkbookBefore()};
 async function appStateMetadata(){try{return await (await graph('/me/drive/root:/'+graphPath(CONSTRUCTION_FOLDER+'/'+APP_STATE_FILE),{silent:true})).json()}catch(e){if(e.message.includes('404'))return null;throw e}}

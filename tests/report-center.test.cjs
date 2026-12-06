@@ -7,7 +7,7 @@ test('ordenação por tipo agrupa vantagens antes dos descontos sem alterar valo
 test('PDF de salário é conferido e reimportar não duplica',()=>{const lines=['COMPROVANTE DE PAGAMENTO','Setembro 2030','| A001 | 30,00 | Salário | | 2.000,00 | |','| /314 | 14,00 | INSS | | | 200,00 |','| T O T A I S | 2.000,00 | 200,00 |','| 25.09.2030 | 1.800,00 | | 1.800,00 |'],d=P.parsePDF(lines,'092030.pdf');assert.equal(d.net,1800);assert.equal(P.mergePDF([d],{...d,name:'copia.pdf'}).length,1);assert.throws(()=>P.parsePDF(lines.map(x=>x.replace('2.000,00 | 200,00','2.100,00 | 200,00')),'092030.pdf'),/Totais/)});
 test('férias e salário substituem o consolidado sem somar a base duas vezes',()=>{const a={month:'2030-09',name:'salario.pdf',paymentDate:'2030-09-25',earnings:2000,deductions:200,entries:[{description:'Salário',type:'Vantagens',amount:2000},{description:'INSS',type:'Descontos',amount:200}]},b={...a,name:'ferias.pdf',paymentDate:'2030-09-03',earnings:1000,deductions:100,entries:[{description:'Férias',type:'Vantagens',amount:1000},{description:'IRRF',type:'Descontos',amount:100}]};const rows=P.monthly([{...a,net:1800}],[a,b]);assert.equal(rows.length,1);assert.equal(rows[0].net,2700);assert.equal(rows[0].baselineDifference,900)});
 test('PDF com rotação de 90 graus agrupa as competências por linha',()=>{const lines=P.pdfLines([{str:'01/2030',transform:[0,10,-10,0,200,40]},{str:'1.000,00',transform:[0,10,-10,0,200,140]},{str:'02/2030',transform:[0,10,-10,0,220,40]}]);assert.equal(lines[0],'01/2030 1.000,00');assert.equal(lines[1],'02/2030')});
-test('atualização da planilha preserva contracheques e relatórios importados',()=>{const c=harness();vm.runInContext(`data.payroll={baseline:[{month:'2030-09',entries:[],earnings:0,deductions:0,net:0}],documents:[],checks:[]};data.transactions=[Core.transaction({Conta:'Itaú',Descrição:'Anterior',Vencimento:'01/01/2030',Valor:10},'Despesa',0)];const next=[Core.transaction({Conta:'Itaú',Descrição:'Atual',Vencimento:'25/09/2030',Valor:20},'Despesa',0)];const cutoff=replaceTransactionTail(next,'2030-09-01');data.transactionImports={Despesa:{cutoff,transactions:next}};mergeImport({transactions:[],netWorth:[],initialBalances:[],investments:[],loans:[],auxiliary:[],source:{name:'Nova planilha'}},true);`,c);assert.equal(vm.runInContext('data.payroll.baseline.length',c),1);assert.equal(vm.runInContext('data.transactions.length',c),1);assert.equal(vm.runInContext('data.transactions[0].description',c),'Atual')});
+test('atualização da planilha preserva contracheques e relatórios importados',()=>{const c=harness();vm.runInContext(`data.payroll={baseline:[{month:'2030-09',entries:[],earnings:0,deductions:0,net:0}],documents:[],checks:[]};data.transactions=[Core.transaction({Conta:'Itaú',Descrição:'Anterior',Vencimento:'01/01/2030',Valor:10},'Despesa',0)];const next=[Core.transaction({Conta:'Itaú',Descrição:'Atual',Vencimento:'25/09/2030',Valor:20},'Despesa',0)];const cutoff=replaceTransactionTail(next,'2030-09-01');data.transactionImports={Despesa:{cutoff,transactions:next}};mergeImport({transactions:[],netWorth:[],initialBalances:[],investments:[],loans:[],auxiliary:[],source:{name:'Nova planilha'}},true);`,c);assert.equal(vm.runInContext('data.payroll.baseline.length',c),1);assert.deepEqual(snapshot(c,'data.transactions.map(row=>row.description)'),['Anterior','Atual'])});
 test('cauda é substituída uma vez e remove lançamentos antigos sobrando',()=>{const c=harness();vm.runInContext(`data.transactions=[{kind:'Despesa',date:'2030-08-01',amount:1},{kind:'Despesa',date:'2030-09-02',amount:2},{kind:'Despesa',date:'2030-10-02',amount:3},{kind:'Receita',date:'2030-09-02',amount:5}];const n=[{kind:'Despesa',date:'2030-09-02',amount:9}];replaceTransactionTail(n,'2030-09-01');replaceTransactionTail(n,'2030-09-01');`,c);assert.equal(vm.runInContext('data.transactions.length',c),3);assert.equal(vm.runInContext('data.transactions.filter(x=>x.kind===\'Receita\').length',c),1);assert.equal(vm.runInContext('data.transactions.some(x=>x.amount===3)',c),false)});
 test('views de contracheque e importação não apresentam NaN e preservam navegação',()=>{const c=harness();vm.runInContext(`data.payroll={baseline:[{month:'2026-09',entries:[{description:'Salário',type:'Vantagens',amount:1000}],earnings:1000,deductions:0,net:1000,status:'Realizado'}],documents:[],checks:[]};`,c);for(const f of ['payrollView','importView','settingsView']){const html=vm.runInContext(f+'()',c);assert.ok(html.length>100);assert.ok(!html.includes('NaN'))}assert.equal(vm.runInContext(`NAV.filter(x=>x[0]==='payroll').length`,c),1)});
 test('planilha de alocação reconhece as três tabelas sem criar despesas',async()=>{const c=harness();c.structuredClone=structuredClone;const book=X.utils.book_new();for(const [name,rows] of [['Neos Prev',[['Data','Perfil','Valor Contribuição (R$)','Saldo (R$)'],['2030-01-01','Perfil',10,100]]],['FGTS',[['Mês','Data','Descrição','Contribuição','Saldo'],['2030-01-01','2030-01-02','Depósito',20,200]]],['INSS',[['Mês','Contribuição INSS','Saldo'],['2030-01-01',30,300]]]])X.utils.book_append_sheet(book,X.utils.aoa_to_sheet(rows),name);c.testBytes=X.write(book,{type:'array',bookType:'xlsx'});await vm.runInContext('importReportBuffer(testBytes,"Alocação dos investimentos.xlsx")',c);assert.equal(vm.runInContext('data.transactions.length',c),0);assert.equal(vm.runInContext('data.sourceTables.FGTS.length',c),1);assert.equal(vm.runInContext('data.sourceTables.INSS.length',c),1);assert.equal(vm.runInContext('data.sourceTables["Neos Prev"].length',c),1)});
@@ -147,4 +147,134 @@ test('campo booleano falso do XLSX é escolha explícita de não considerar a de
  assert.equal(snapshot(c,'data.transactionImports.Despesa.transactions[0].importFieldEvidence.considerExpense.state'),'explicit');
  assert.deepEqual(snapshot(c,'data.transactionImports.Despesa.transactions[0].importFieldEvidence.considerExpense.raw'),[false]);
  assert.equal(snapshot(c,'Model.enrich(data.transactions)[0].considerExpense'),'Não');
+});
+
+function consolidatedFixture(expenses=[],income=[],other={}){
+ const book=X.utils.book_new(),header=['Descrição','Vencimento','Valor','Conta','Tipo de Despesa'];
+ for(const [name,rows] of [['Despesas',[header,...expenses]],['Receitas',[header,...income]],...Object.entries(other)])
+  X.utils.book_append_sheet(book,X.utils.aoa_to_sheet(rows),name);
+ return X.write(book,{type:'array',bookType:'xlsx'});
+}
+function seedConsolidatedState(c,{replay=false}={}){
+ c.structuredClone=structuredClone;
+ vm.runInContext(`
+  data.transactions=[
+   {id:'old',kind:'Despesa',description:'Compra sintética',date:'2030-09-01',dueDate:'2030-09-01',amount:10,cashAmount:10,account:'Conta',expenseType:'Fixa',considerExpense:'Sim',minhasFinancas:{profileId:'fixture',remoteId:'occurrence',occurrenceMonth:'2030-09'}},
+   {id:'income',kind:'Receita',description:'Receita sintética',date:'2030-09-01',dueDate:'2030-09-01',amount:40,cashAmount:40,account:'Conta'}
+  ];
+  data.initialBalances=[{account:'Conta',year:2030,amount:500}];
+  data.netWorth=[{date:'2030-09-01',total:123}];
+  data.investments=[{id:'inv-fixture'}]; data.loans=[{id:'loan-fixture'}]; data.auxiliary=[{id:'aux-fixture'}];
+  data.sources=[{name:'fonte existente'}]; data.sourceTables={Configurações:[{Conta:'Conta',Ano:2030}]};
+  data.reportLog=[{name:'histórico',status:'Atualizado'}]; data.statementImports={}; data.tableImports={};
+  data.reportManifest={previous:{version:'applied-fixture',hash:'fixture'}};
+  data.constructionSnapshot={synthetic:true}; data.constructionImportedAt='2030-09-01';
+  data.financingConfig={synthetic:true}; data.customPrivateField={nested:{sentinel:true}};
+  data.transactionImports=${replay?'{"Despesa":{"cutoff":"2030-09-01","transactions":[{"id":"layer-ok","kind":"Despesa","description":"Compra sintética","dueDate":"2030-09-01","amount":10,"account":"Conta","expenseType":"Fixa"},{"id":"layer-extra","kind":"Despesa","description":"Só na camada","dueDate":"2030-09-02","amount":7,"account":"Conta"}]},"Receita":{"cutoff":"2030-09-01","transactions":[{"id":"layer-conflict","kind":"Receita","description":"Receita sintética","dueDate":"2030-09-01","amount":40,"account":"Conta","expenseType":"Variável"}]}}':'{}'};
+  globalThis.originalData=data;
+ `,c);
+ return snapshot(c,'data');
+}
+function assertConsolidatedReview(c,before,sourceLayer){
+ const after=snapshot(c,'data');
+ assert.equal(after.transactionImportConflicts['Planilha consolidada'].sourceLayer,sourceLayer);
+ assert.ok(after.transactionImportConflicts['Planilha consolidada'].conflicts.length);
+ assert.equal(after.reportLog[0].status,'Revisão necessária');
+ assert.deepEqual(after.reportLog.slice(1),before.reportLog);
+ delete after.transactionImportConflicts;
+ after.reportLog=after.reportLog.slice(1);
+ assert.deepEqual(after,before);
+ assert.equal(vm.runInContext('data===originalData',c),true);
+}
+test('conflito inicial da planilha consolidada conserva a base operacional inteira',async()=>{
+ const c=harness(),before=seedConsolidatedState(c);
+ c.file=consolidatedFixture([['Compra sintética','2030-09-01',10,'Conta','Variável']]);
+ await vm.runInContext('importReportBuffer(file,"consolidado sintético.xlsx")',c);
+ assertConsolidatedReview(c,before);
+});
+test('conflito no replay descarta inclusive a primeira camada já preparada',async()=>{
+ const c=harness(),before=seedConsolidatedState(c,{replay:true});
+ c.file=consolidatedFixture([['Compra sintética','2030-09-01',10,'Conta','Fixa']],[['Receita sintética','2030-09-01',40,'Conta','Fixa']],{Resumo:[['Mês','Total'],['2030-09-01',900]]});
+ await vm.runInContext('importReportBuffer(file,"consolidado sintético.xlsx")',c);
+ assertConsolidatedReview(c,before,'Receita');
+});
+
+test('planilha consolidada válida aplica somente tabelas com dados e repete sem duplicar',async()=>{
+ const c=harness(),before=seedConsolidatedState(c);
+ c.file=consolidatedFixture([['Compra sintética','2030-09-01',10,'Conta','Fixa']],[],{Resumo:[['Mês','Total'],['2030-09-01',900]],Investimentos:[['Descrição']]});
+ assert.equal(await vm.runInContext('importReportBuffer(file,"consolidado sintético.xlsx")',c),'Financeiro');
+ const applied=snapshot(c,'data');
+ assert.equal(applied.netWorth[0].total,900);
+ for(const field of ['initialBalances','loans','investments','auxiliary','customPrivateField','constructionSnapshot','constructionImportedAt','financingConfig','reportManifest'])
+  assert.deepEqual(applied[field],before[field],field);
+ assert.deepEqual(applied.sourceTables.Configurações,before.sourceTables.Configurações);
+ assert.equal(applied.sourceTables.Resumo[0].Total,900);
+ assert.deepEqual(applied.transactions.find(row=>row.id==='income'),before.transactions[1]);
+ assert.deepEqual(applied.transactions.find(row=>row.id==='old').minhasFinancas,before.transactions[0].minhasFinancas);
+ await vm.runInContext('importReportBuffer(file,"consolidado sintético.xlsx")',c);
+ const operational=({reportLog,sources,...state})=>({...state,sources:sources.map(({importedAt,...source})=>source)});
+ assert.deepEqual(operational(snapshot(c,'data')),operational(applied));
+});
+
+test('manifesto pendente permite repetir o mesmo ETag e hash após resolver o conflito',async()=>{
+ const c=harness(),before=seedConsolidatedState(c);
+ c.file=consolidatedFixture([['Compra sintética','2030-09-01',10,'Conta','Variável']]);
+ vm.runInContext(`
+ globalThis.item={id:'previous',name:'consolidado sintético.xlsx',eTag:'same-fixture'};
+ globalThis.persisted=[];globalThis.graphReads=0;toast=()=>{};
+ graph=async()=>{graphReads++;return {arrayBuffer:async()=>file}};
+ dbSet=async(key,value,guard,{localOnly=false}={})=>{guard?.();persisted.push({key,localOnly})};
+ `,c);
+ assert.equal(await vm.runInContext('importCloudItem(item)',c),'Revisão necessária');
+ const pending=snapshot(c,'data.reportManifest.previous');
+ assert.equal(pending.status,'review-pending');
+ assert.deepEqual(pending.lastApplied,before.reportManifest.previous);
+ assert.deepEqual(snapshot(c,'persisted'),[{key:'main',localOnly:true}]);
+ vm.runInContext("data.transactions[0].expenseType='Variável'",c);
+ assert.equal(await vm.runInContext('importCloudItem(item)',c),true);
+ const applied=snapshot(c,'data.reportManifest.previous');
+ assert.equal(applied.status,'applied');
+ assert.equal(applied.version,pending.version);
+ assert.equal(applied.hash,pending.hash);
+ assert.equal(snapshot(c,'Object.keys(data.transactionImportConflicts).length'),0);
+ assert.equal(await vm.runInContext('importCloudItem(item)',c),false);
+ assert.equal(vm.runInContext('graphReads',c),2);
+ assert.deepEqual(snapshot(c,'persisted'),[{key:'main',localOnly:true},{key:'main',localOnly:false}]);
+});
+
+test('lote OneDrive pendente conserva a base e encerra antes das outras importações',async()=>{
+ const c=harness(),before=seedConsolidatedState(c);
+ before.sources=[];
+ c.file=consolidatedFixture([['Compra sintética','2030-09-01',10,'Conta','Variável']]);
+ vm.runInContext(`
+ data.sources=[];user={};token=async()=>{};toast=()=>{};render=()=>{};
+ findOneDriveItem=async()=>({id:'workbook',name:'consolidado sintético.xlsx',eTag:'fixture'});
+ graph=async()=>({arrayBuffer:async()=>file});
+ globalThis.writes=[];dbSet=async(key,value,guard,options)=>{guard?.();writes.push({key,localOnly:options?.localOnly})};
+ `,c);
+ await vm.runInContext("syncReportGroup('all')",c);
+ const after=snapshot(c,'data');
+ assert.equal(after.reportManifest.workbook.status,'review-pending');
+ delete after.reportManifest.workbook;
+ delete after.transactionImportConflicts;
+ after.reportLog=after.reportLog.slice(1);
+ assert.deepEqual(after,before);
+ assert.deepEqual(snapshot(c,'writes'),[{key:'main',localOnly:true}]);
+});
+
+test('planilha OneDrive pendente encerra antes de carregar dados de construção ou financiamento',async()=>{
+ const c=harness(),before=seedConsolidatedState(c);
+ c.file=consolidatedFixture([['Compra sintética','2030-09-01',10,'Conta','Variável']]);
+ vm.runInContext(`
+ user={};globalThis.relatedLoads=[];toast=()=>{};render=()=>{};
+ findOneDriveItem=async()=>({id:'workbook',name:'consolidado sintético.xlsx'});
+ graph=async()=>({arrayBuffer:async()=>file});
+ importConstruction=async()=>relatedLoads.push('construction');
+ importFinancing=async()=>relatedLoads.push('financing');
+ globalThis.writes=[];dbSet=async(key,value,guard,options)=>{guard?.();writes.push({key,localOnly:options?.localOnly})};
+ `,c);
+ assert.equal(await vm.runInContext('importOneDriveWorkbook()',c),'Revisão necessária');
+ assertConsolidatedReview(c,before);
+ assert.deepEqual(snapshot(c,'relatedLoads'),[]);
+ assert.deepEqual(snapshot(c,'writes'),[{key:'main',localOnly:true}]);
 });

@@ -9,12 +9,25 @@ if(Core.normalize(settings.reportsFolder)==='extratos'){settings.reportsFolder=P
 const reportTokenBefore=token;token=async function(silent=false){await readyAuth();if(user){try{return (await auth.acquireTokenSilent({account:user,scopes:['User.Read','Files.Read']})).accessToken}catch{}}if(!silent)return reportTokenBefore();if(!user)throw Error('Entre com Microsoft para ler os relatórios.');throw Error('Não foi possível renovar o acesso ao OneDrive em segundo plano. Use Verificar conexão Microsoft. Os dados anteriores estão preservados.');};
 let payrollFilters=loadJson('controle-contracheques-filtros',{from:yearStart.slice(0,7),to:today.slice(0,7),description:'',type:'',phase:''}),reportBusy=false,reportLast=0,pdfReader;
 function payrollStore(){return data.payroll??={baseline:[],documents:[],checks:[]}}
-function payrollRows(){const p=payrollStore();return PayrollCore.monthly(p.baseline||[],p.documents||[])}
+function payrollRows(target=data){const p=target.payroll;return PayrollCore.monthly(p?.baseline||[],p?.documents||[])}
 function reportManifest(){return data.reportManifest??={}}
 function reportLog(name,status,detail){data.reportLog??=[];data.reportLog.unshift({name,status,detail,time:new Date().toISOString()});data.reportLog=data.reportLog.slice(0,100)}
 async function pdfText(buffer){pdfReader??=await import('./vendor/pdf.mjs');pdfReader.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdf.worker.mjs',location.href).href;const doc=await pdfReader.getDocument({data:new Uint8Array(buffer),useSystemFonts:true,isEvalSupported:false}).promise;try{const lines=[];for(let p=1;p<=doc.numPages;p++)lines.push(...StatementCore.pdfLines((await(await doc.getPage(p)).getTextContent()).items));return lines}finally{await doc.destroy()}}
 function payrollBook(buffer){const meta=XLSX.read(buffer,{type:'array',bookSheets:true});return meta.SheetNames.some(x=>/^20\d{2}$/.test(x))&&!meta.SheetNames.some(x=>Core.normalize(x)==='despesas')}
-function applyStatementLayers(){for(const statement of Object.values(data.statementImports||{}).sort((a,b)=>(a.modified||'').localeCompare(b.modified||''))){const result=StatementCore.apply(data.sourceTables||{},statement,payrollRows(),Model);data.sourceTables??={};data.sourceTables[statement.kind]=result.records;statement.warnings=result.warnings}if(data.sourceTables?.INSS)data.sourceTables.INSS=StatementCore.payrollInss(data.sourceTables.INSS,payrollRows());invalidateModel()}
+function applyStatementLayers(target=data){
+ const statements=Object.values(target.statementImports||{}).sort((a,b)=>(a.modified||'').localeCompare(b.modified||''));
+ if(statements.length||target.sourceTables?.INSS){
+  const payroll=payrollRows(target);
+  for(const statement of statements){
+   const result=StatementCore.apply(target.sourceTables||{},statement,payroll,Model);
+   target.sourceTables??={};target.sourceTables[statement.kind]=result.records;statement.warnings=result.warnings;
+  }
+  if(target.sourceTables?.INSS)target.sourceTables.INSS=StatementCore.payrollInss(target.sourceTables.INSS,payroll);
+ }
+ if(target===data)invalidateModel();
+}
+const REPORT_REVIEW_PENDING='Revisão necessária';
+const CONSOLIDATED_IMPORT='Planilha consolidada';
 const importFields=['status','paymentDate','expenseType','considerExpense','minhasFinancas','categoryAllocation','categoryAllocations'];
 const importValue=value=>value!==undefined&&value!==null&&String(value).trim()!=='';
 const settled=status=>/^(efetivad[ao]|pag[ao]|concluid[ao]|liquidad[ao]|recebid[ao])$/.test(Core.normalize(status));
@@ -92,30 +105,75 @@ function reconcileTransactionImport(previous,incoming,reserved=new Set()){
  })};
 }
 function assertTransactionImportAllowed(){
- if(typeof appSharedReviewLocked==='function'&&(appSync.reviewLocked||appConflictLocked||appSharedReviewLocked()))throw Object.assign(Error('Conciliação em revisão. A reimportação de lançamentos está bloqueada.'),{code:'REIMPORT_REVIEW_LOCKED'});
+ if(globalThis.InvoiceReviewIntegrated?.active||typeof appSharedReviewLocked==='function'&&(appSync.reviewLocked||appConflictLocked||appSharedReviewLocked()))throw Object.assign(Error('Conciliação em revisão. A reimportação de lançamentos está bloqueada.'),{code:'REIMPORT_REVIEW_LOCKED'});
 }
-function replaceTransactionTail(transactions,cutoff,{replay=false}={}){
- if(!transactions.length)return;
- assertTransactionImportAllowed();
- const kinds=new Set(transactions.map(x=>x.kind)),date=t=>t.dueDate||t.date||'',base=data.transactions||[];
+function planTransactionTail(base,transactions,cutoff){
+ if(!transactions.length)return {cutoff,transactions:base,conflicts:[]};
+ const kinds=new Set(transactions.map(x=>x.kind)),date=t=>t.dueDate||t.date||'';
  cutoff??=base.filter(t=>kinds.has(t.kind)&&t.paymentDate).map(date).filter(Boolean).sort().at(-1)||transactions.map(date).filter(Boolean).sort()[0];
  const incoming=transactions.filter(t=>date(t)>=cutoff);
  if(!incoming.length)throw Error('O relatório não contém transações na janela de vencimento a partir de '+cutoff+'.');
  const retained=[],previous=[];
  for(const row of base)(!kinds.has(row.kind)||date(row)<cutoff?retained:previous).push(row);
  const result=reconcileTransactionImport(previous,incoming,new Set(retained.map(row=>row.id)));
- if(!replay){
-  data.transactionImportConflicts??={};
-  for(const kind of kinds){
-   const conflicts=result.conflicts.filter(conflict=>[...conflict.local,...conflict.incoming].some(row=>row.kind===kind));
-   if(conflicts.length)data.transactionImportConflicts[kind]={conflicts,transactions};
-   else delete data.transactionImportConflicts[kind];
-  }
- }
- if(!result.conflicts.length)data.transactions=[...retained,...result.transactions];
- else if(replay)return result.conflicts;
- return cutoff;
+ return {cutoff,conflicts:result.conflicts,transactions:result.conflicts.length?base:[...retained,...result.transactions]};
 }
+function replaceTransactionTail(transactions,cutoff){
+ if(!transactions.length)return;
+ assertTransactionImportAllowed();
+ const result=planTransactionTail(data.transactions||[],transactions,cutoff);
+ data.transactionImportConflicts??={};
+ for(const kind of new Set(transactions.map(row=>row.kind))){
+  const conflicts=result.conflicts.filter(conflict=>[...conflict.local,...conflict.incoming].some(row=>row.kind===kind));
+  if(conflicts.length)data.transactionImportConflicts[kind]={conflicts,transactions};
+  else delete data.transactionImportConflicts[kind];
+ }
+ if(!result.conflicts.length)data.transactions=result.transactions;
+ return result.cutoff;
+}
+function consolidatedReview(name,conflicts,transactions,sourceLayer){
+ data.transactionImportConflicts={...data.transactionImportConflicts,[CONSOLIDATED_IMPORT]:{
+  conflicts,transactions,...(sourceLayer?{sourceLayer}:{})
+ }};
+ reportLog(name,REPORT_REVIEW_PENDING,'A base anterior foi preservada. Confira as evidências em Importações.');
+ return REPORT_REVIEW_PENDING;
+}
+function mergeConsolidatedReport(mapped,name){
+ assertTransactionImportAllowed();
+ const incoming=mapped.transactions||[],kinds=new Set(incoming.map(row=>row.kind));
+ const previous=data.transactions||[],retained=previous.filter(row=>!kinds.has(row.kind));
+ const result=reconcileTransactionImport(previous.filter(row=>kinds.has(row.kind)),incoming,new Set(retained.map(row=>row.id)));
+ if(result.conflicts.length)return consolidatedReview(name,result.conflicts,incoming);
+ const candidate={...data,transactions:incoming.length?[...retained,...result.transactions]:previous};
+ for(const [kind,layer] of Object.entries(data.transactionImports||{})){
+  const replay=planTransactionTail(candidate.transactions,layer.transactions,layer.cutoff);
+  if(replay.conflicts.length)return consolidatedReview(name,replay.conflicts,layer.transactions,kind);
+  candidate.transactions=replay.transactions;
+ }
+ for(const key of ['netWorth','initialBalances','investments','loans'])
+  if(mapped[key]?.length)candidate[key]=mapped[key];
+ if(mapped.auxiliary?.length){
+  const kinds=new Set(mapped.auxiliary.map(row=>row.kind));
+  candidate.auxiliary=[...(data.auxiliary||[]).filter(row=>!kinds.has(row.kind)),...mapped.auxiliary];
+ }
+ const tables=Object.fromEntries(Object.entries(mapped.sourceTables||{}).filter(([,rows])=>rows?.length));
+ if(Object.keys(tables).length)candidate.sourceSchema=BUILD;
+ candidate.sourceTables={...data.sourceTables,...tables,...data.tableImports};
+ if(mapped.source){
+  const sources=data.sources||[],position=sources.findIndex(source=>source.name===mapped.source.name);
+  candidate.sources=position<0?[...sources,mapped.source]:sources.map((source,index)=>index===position?mapped.source:source);
+ }
+ if(data.transactionImportConflicts){
+  candidate.transactionImportConflicts={...data.transactionImportConflicts};
+  delete candidate.transactionImportConflicts[CONSOLIDATED_IMPORT];
+ }
+ if(data.statementImports)candidate.statementImports=structuredClone(data.statementImports);
+ applyStatementLayers(candidate);
+ assertTransactionImportAllowed();
+ data=candidate;
+ invalidateModel();
+}
+
 async function importReportBuffer(buffer,name,source={}){
  if(/\.pdf$/i.test(name)){
   const lines=await pdfText(buffer);if(/rubrica/i.test(lines.join(' '))){const parsed=PayrollCore.parsePDF(lines,name),p=payrollStore();if(source.discoveryYear&&Number(parsed.month.slice(0,4))!==source.discoveryYear&&Number(parsed.paymentDate?.slice(0,4))!==source.discoveryYear)throw Error('Competência/identificação do PDF incompatível com a pasta anual.');if(/diferen[çc]as?\s+retroativas?|retroativo/i.test(lines.join(' '))){if(!/^\d{4}-\d{2}-\d{2}$/.test(parsed.paymentDate||''))throw Error('Diferença retroativa sem data de pagamento comprovada.');parsed.referenceMonth=parsed.month;parsed.month=parsed.paymentDate.slice(0,7);parsed.allocationReason='documented-payment-month'}p.documents=PayrollCore.mergePDF(p.documents||[],parsed);applyStatementLayers();reportLog(name,'Atualizado',parsed.month+' · '+parsed.type+' · líquido '+money(parsed.net));return 'Contracheques'}
@@ -132,62 +190,40 @@ async function importReportBuffer(buffer,name,source={}){
    const cutoff=replaceTransactionTail(layer,data.transactionImports[kind]?.cutoff);
    if(data.transactionImportConflicts?.[kind]){
     reportLog(name,'Revisão necessária','Há conflitos no relatório. Os lançamentos anteriores foram preservados.');
-    return 'Financeiro';
+    return REPORT_REVIEW_PENDING;
    }
    data.transactionImports[kind]={cutoff,transactions:layer,modified:source.lastModifiedDateTime||new Date().toISOString()};
   }
   data.sources=[...(data.sources||[]).filter(item=>item.name!==mapped.source.name),mapped.source];
- }else mergeImport(mapped,consolidated);
+ }else if(mergeImport(mapped,consolidated,name)===REPORT_REVIEW_PENDING)return REPORT_REVIEW_PENDING;
  if(!consolidated&&mapped.sourceTables)for(const key of ['Neos Prev','FGTS','INSS'])if(mapped.sourceTables[key]?.length){data.tableImports??={};data.tableImports[key]=mapped.sourceTables[key]}
- if(consolidated&&data.transactionImportConflicts?.['Planilha consolidada'])return 'Financeiro';
- applyStatementLayers();reportLog(name,'Atualizado',Object.entries(mapped.source?.counts||{}).map(([k,v])=>k+': '+v).join(' · '));return 'Financeiro';
+ if(!consolidated)applyStatementLayers();
+ reportLog(name,'Atualizado',Object.entries(mapped.source?.counts||{}).map(([k,v])=>k+': '+v).join(' · '));return 'Financeiro';
 }
 const reportImportBefore=importReportBuffer;importReportBuffer=async function(buffer,name,source={}){const before=structuredClone(data);try{return await reportImportBefore(buffer,name,source)}catch(e){data=before;invalidateModel();throw e}};
 const reportMergeBefore=mergeImport;
-mergeImport=function(mapped,replace){
- if(replace&&!mapped.financingConfig)assertTransactionImportAllowed();
- const previous=data.transactions||[];
- const retained={payroll:data.payroll,reportManifest:data.reportManifest,reportLog:data.reportLog,statementImports:data.statementImports,transactionImports:data.transactionImports,transactionImportConflicts:data.transactionImportConflicts,tableImports:data.tableImports};
- const result=replace&&!mapped.financingConfig?reconcileTransactionImport(previous,mapped.transactions||[]):null;
- reportMergeBefore(result?{...mapped,transactions:result.transactions}:mapped,replace);
- for(const [k,v] of Object.entries(retained))if(v!==undefined)data[k]=v;
- if(!result)return;
- for(const [key,value] of Object.entries(data.tableImports||{})){data.sourceTables??={};data.sourceTables[key]=value}
- data.transactionImportConflicts??={};
- if(result.conflicts.length){
-  data.transactions=previous;
-  data.transactionImportConflicts['Planilha consolidada']={conflicts:result.conflicts,transactions:mapped.transactions||[]};
-  reportLog(mapped.source?.name||'Planilha consolidada','Revisão necessária','Os lançamentos anteriores foram preservados.');
- }else{
-  delete data.transactionImportConflicts['Planilha consolidada'];
-  for(const [kind,layer] of Object.entries(data.transactionImports||{})){
-   const replay=replaceTransactionTail(layer.transactions,layer.cutoff,{replay:true});
-   if(!Array.isArray(replay))continue;
-   data.transactions=previous;
-   data.transactionImportConflicts['Planilha consolidada']={conflicts:replay,transactions:layer.transactions,sourceLayer:kind};
-   reportLog(mapped.source?.name||'Planilha consolidada','Revisão necessária','A camada '+kind+' conflita com a planilha. Os lançamentos anteriores foram preservados.');
-   break;
-  }
- }
- applyStatementLayers();
+mergeImport=function(mapped,replace,name=mapped.source?.name||CONSOLIDATED_IMPORT){
+ if(replace&&!mapped.financingConfig)return mergeConsolidatedReport(mapped,name);
+ return reportMergeBefore(mapped,replace);
 };
 workbookFromBuffer=importReportBuffer;
 importFiles=async function(files){
  assertTransactionImportAllowed();
- let successes=0,failures=0;
+ let successes=0,failures=0,pendingReviews=0;
  for(const file of [...files].sort((a,b)=>Number(/\.pdf$/i.test(a.name))-Number(/\.pdf$/i.test(b.name)))){
   try{
    toast('Importando '+file.name+'…');
    const bytes=await file.arrayBuffer();
    assertTransactionImportAllowed();
-   await importReportBuffer(bytes,file.name);successes++;
+   if(await importReportBuffer(bytes,file.name)===REPORT_REVIEW_PENDING)pendingReviews++;else successes++;
   }catch(error){
    if(error.code==='REIMPORT_REVIEW_LOCKED')throw error;
    failures++;reportLog(file.name,'Erro',error.message);
   }
  }
  assertTransactionImportAllowed();
- await dbSet('main',data);render();toast(successes+' arquivos conferidos'+(failures?' · '+failures+' com erro. Consulte o resultado da importação.':'.'));
+ await dbSet('main',data,assertTransactionImportAllowed,{localOnly:pendingReviews>0&&successes===0});
+ render();toast(successes+' arquivo(s) aplicado(s)'+(pendingReviews?' · '+pendingReviews+' em revisão':'')+(failures?' · '+failures+' com erro':'')+'.');
 };
 function payrollCandidate(item,year=Number(settings.payrollImportYear||today.slice(0,4))){const m=item.name.match(/^(0[1-9]|1[0-2])(?:[ _.-]?)(20\d{2}|\d{2})(?:[ _.-].*)?\.pdf$/i);return !!m&&Number(m[2].length===2?'20'+m[2]:m[2])===year}
 async function folderFiles(path,recurse=false,{year=Number(today.slice(0,4)),historical=settings.reportHistoricalRecovery===true}={}){
@@ -197,23 +233,57 @@ async function folderFiles(path,recurse=false,{year=Number(today.slice(0,4)),his
  }if(new Set(files.map(f=>f.id)).size!==files.length)throw Error('REPORT_DUPLICATE_FILE_ID');return files;
 }
 
-async function importCloudItem(item,force=false){const version=item.eTag||(item.file?.hashes?.sha256Hash?'sha256:'+item.file.hashes.sha256Hash:null),previous=data.reportManifest?.[item.id],same=version&&(typeof previous==='string'?previous.endsWith('|'+version):previous?.version===version);if(!force&&same)return false;const before=JSON.stringify(data.sourceTables||{})+'|'+JSON.stringify(data.payroll||{});toast('Importando '+item.name+'…');const buffer=typeof readPrivateItem==='function'&&item.eTag?await readPrivateItem(item):await(await graph('/me/drive/items/'+encodeURIComponent(item.id)+'/content',{silent:true})).arrayBuffer(),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer))].map(x=>x.toString(16).padStart(2,'0')).join('');if(!force&&previous?.hash===hash){reportManifest()[item.id]={...previous,version};await dbSet('main',data);return false}await importReportBuffer(buffer,item.name,item);reportManifest()[item.id]={version,hash,parser:'document-layout-v3',processedAt:new Date().toISOString(),changed:before!==JSON.stringify(data.sourceTables||{})+'|'+JSON.stringify(data.payroll||{})};await dbSet('main',data);return true}
-
+async function importCloudItem(item,force=false){
+ const version=item.eTag||(item.file?.hashes?.sha256Hash?'sha256:'+item.file.hashes.sha256Hash:null);
+ const previous=data.reportManifest?.[item.id],pending=previous?.status==='review-pending';
+ const same=version&&(typeof previous==='string'?previous.endsWith('|'+version):previous?.version===version);
+ if(!force&&!pending&&same)return false;
+ const before=JSON.stringify([data.sourceTables,data.payroll,data.transactions]);
+ toast('Importando '+item.name+'…');
+ const buffer=typeof readPrivateItem==='function'&&item.eTag?await readPrivateItem(item):await(await graph('/me/drive/items/'+encodeURIComponent(item.id)+'/content',{silent:true})).arrayBuffer();
+ const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer))].map(x=>x.toString(16).padStart(2,'0')).join('');
+ if(!force&&!pending&&previous?.hash===hash){
+  reportManifest()[item.id]={...previous,version};
+  await dbSet('main',data);
+  return false;
+ }
+ const outcome=await importReportBuffer(buffer,item.name,item);
+ const entry={version,hash,parser:'document-layout-v3',processedAt:new Date().toISOString()};
+ if(outcome===REPORT_REVIEW_PENDING){
+  assertTransactionImportAllowed();
+  const lastApplied=pending?previous.lastApplied:previous;
+  reportManifest()[item.id]={...entry,status:'review-pending',...(lastApplied!==undefined?{lastApplied}:{})};
+  await dbSet('main',data,assertTransactionImportAllowed,{localOnly:true});
+  return REPORT_REVIEW_PENDING;
+ }
+ reportManifest()[item.id]={...entry,status:'applied',changed:before!==JSON.stringify([data.sourceTables,data.payroll,data.transactions])};
+ await dbSet('main',data);
+ return true;
+}
 async function syncReportGroup(group='all',{silent=false,force=false}={}){
  if(group==='expenses'){if(!user)throw Error('Entre com Microsoft para preparar os relatórios.');await token(silent);if(typeof prepareCandidateReportsOneDrive!=='function')throw Error('Preparação candidata indisponível. Use a seleção local.');return prepareCandidateReportsOneDrive()}
- if(reportBusy)return;if(!user){if(!silent)toast('Entre com Microsoft para importar os relatórios.');return}reportBusy=true;let count=0,fail=0;const run=async(name,fn)=>{try{count+=await fn()}catch(e){if(e.code==='REIMPORT_REVIEW_LOCKED')throw e;fail++;reportLog(name,'Erro',e.message)}};
+ if(reportBusy)return;if(!user){if(!silent)toast('Entre com Microsoft para importar os relatórios.');return}reportBusy=true;let count=0,fail=0,pendingReview=false;
+ const readItem=async item=>{
+  const outcome=await importCloudItem(item,force);
+  if(outcome===REPORT_REVIEW_PENDING){pendingReview=true;return 0}
+  return Number(outcome);
+ };
+ const showPendingReview=()=>{render();if(!silent)toast('Importação pendente de revisão. Confira as evidências em Importações.')};
+ const run=async(name,fn)=>{try{count+=await fn()}catch(e){if(e.code==='REIMPORT_REVIEW_LOCKED')throw e;fail++;reportLog(name,'Erro',e.message)}};
  try{
   // A manual click may renew consent once before any silent folder/file read.
   // Background calls remain silent and never open a popup.
   try{await token(silent)}catch(e){reportLog('Conexão Microsoft para importar relatórios','Erro',e.message);await dbSet('main',data);render();if(!silent)toast(e.message);return}
-  if((group==='all'||group==='investments')&&!data.sources?.length)await run('Controle das finanças',async()=>{const item=await findOneDriveItem(settings.workbookPath,false,{silent:true});if(!item)throw Error('Planilha financeira não encontrada.');return Number(await importCloudItem(item,force))});
+  if((group==='all'||group==='investments')&&!data.sources?.length)await run('Controle das finanças',async()=>{const item=await findOneDriveItem(settings.workbookPath,false,{silent:true});if(!item)throw Error('Planilha financeira não encontrada.');return await readItem(item)});
+  if(pendingReview){showPendingReview();return}
   if(group==='all'||group==='payroll'){
-   if(!payrollStore().baseline.length)await run('Planilha de contracheques',async()=>{const item=await findOneDriveItem(settings.payrollWorkbook,false,{silent:true});if(!item)throw Error('Planilha de contracheques não encontrada.');return Number(await importCloudItem(item,force))});
-   await run('Pasta de contracheques',async()=>{const files=await folderFiles(settings.payrollFolder,true),latestYear=Number(settings.payrollImportYear||today.slice(0,4));let updated=0;for(const item of files.filter(x=>/\.pdf$/i.test(x.name)).sort((a,b)=>(a.lastModifiedDateTime||'').localeCompare(b.lastModifiedDateTime||''))){try{updated+=Number(await importCloudItem(item,force))}catch(e){fail++;reportLog(item.name,'Erro',e.message)}}return updated});
+   if(!payrollStore().baseline.length)await run('Planilha de contracheques',async()=>{const item=await findOneDriveItem(settings.payrollWorkbook,false,{silent:true});if(!item)throw Error('Planilha de contracheques não encontrada.');return await readItem(item)});
+   await run('Pasta de contracheques',async()=>{const files=await folderFiles(settings.payrollFolder,true),latestYear=Number(settings.payrollImportYear||today.slice(0,4));let updated=0;for(const item of files.filter(x=>/\.pdf$/i.test(x.name)).sort((a,b)=>(a.lastModifiedDateTime||'').localeCompare(b.lastModifiedDateTime||''))){try{updated+=await readItem(item)}catch(e){fail++;reportLog(item.name,'Erro',e.message)}}return updated});
   }
   if(group==='all')await run('Preparar relatórios na candidata',async()=>{if(typeof prepareCandidateReportsOneDrive!=='function')throw Error('Preparação candidata indisponível; base ativa preservada.');return prepareCandidateReportsOneDrive()});
-  if(group==='all'||group==='investments')await run('Extratos de investimentos',async()=>{const files=await folderFiles(settings.investmentReportsFolder);let updated=0;if(!files.length)throw Error('Nenhum extrato reconhecido.');for(const file of files)try{updated+=Number(await importCloudItem(file,force))}catch(error){fail++;reportLog(file.name,'Erro',error.message)}return updated});
+  if(group==='all'||group==='investments')await run('Extratos de investimentos',async()=>{const files=await folderFiles(settings.investmentReportsFolder);let updated=0;if(!files.length)throw Error('Nenhum extrato reconhecido.');for(const file of files)try{updated+=await readItem(file)}catch(error){fail++;reportLog(file.name,'Erro',error.message)}return updated});
 
+  if(pendingReview){showPendingReview();return}
   applyStatementLayers();data.reportSyncAt=new Date().toISOString();await dbSet('main',data);if(!silent||count||fail){render();toast(count+' arquivos novos ou alterados importados'+(fail?' · '+fail+' pendências. Veja Importar.':'.'))}
  }finally{reportBusy=false;reportLast=Date.now()}
 }
