@@ -41,7 +41,7 @@ function needsBenefitRefresh(){return data.sources.length&&(data.sourceSchema!==
 const integrationLogin=login;
 login=async function(){await integrationLogin();if(appWriteEnabled()&&user&&needsBenefitRefresh())await importOneDriveWorkbook();if(user)await syncConstruction(true)};
 const integrationImport=importOneDriveWorkbook;
-importOneDriveWorkbook=async function(){await integrationImport();if(user)try{await importConstruction()}catch(e){toast('Planilha carregada. Vínculo com a obra: '+e.message)}};
+importOneDriveWorkbook=async function(){const outcome=await integrationImport();if(outcome!==true)return outcome;if(user)try{await importConstruction()}catch(e){toast('Planilha carregada. Vínculo com a obra: '+e.message)}return true};
 const integrationInit=init;
 init=async function(){await integrationInit();if(appWriteEnabled())await adoptLocalConstruction();if(appWriteEnabled()&&user&&needsBenefitRefresh())await importOneDriveWorkbook();await syncConstruction(true);render()};
 window.addEventListener('storage',e=>{if(!appWriteEnabled())return;if(e.key===OBRA_CACHE)adoptLocalConstruction().then(changed=>{if(changed)renderConstructionChange()}).catch(()=>{})});

@@ -6,15 +6,31 @@
   const number=v=>{if(typeof v==='number')return Number.isFinite(v)?v:0;let s=String(v??'').trim().replace(/R\$|\s/g,'');if(!s)return 0;if(s.includes(',')&&s.includes('.'))s=s.lastIndexOf(',')>s.lastIndexOf('.')?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(s.includes(','))s=s.replace(',','.');const n=Number(s);return Number.isFinite(n)?n:0};
   const excelDate=v=>{if(v instanceof Date&&!isNaN(v))return v.toISOString().slice(0,10);if(typeof v==='number'){const d=new Date(Date.UTC(1899,11,30)+v*86400000);return d.toISOString().slice(0,10)}const s=String(v??'').trim();if(!s)return '';const br=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);if(br)return `${br[3]}-${br[2].padStart(2,'0')}-${br[1].padStart(2,'0')}`;const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})/);return iso?iso[0]:''};
   const pick=(row,...names)=>{const map=Object.fromEntries(Object.keys(row).map(k=>[normalize(k),k]));for(const n of names){const key=map[normalize(n)];if(key!==undefined&&row[key]!==undefined&&row[key]!==null&&String(row[key]).trim()!=='')return row[key]}return ''};
-  function transaction(row,kind,index){
+  const transactionHeaders={
+    paymentDate:['Pagamento','Efetivação','Data de pagamento','Pago'],
+    status:['Situação','Status'],
+    expenseType:['Tipo de Despesa','expenseType'],
+    considerExpense:['Considerar Despesa','Considerar como despesa','considerExpense']
+  };
+  const expenseFlag=value=>typeof value==='boolean'?(value?'Sim':'Não'):String(value??'');
+  function transactionFieldEvidence(row){
+    const headers=new Map(Object.keys(row).map(key=>[normalize(key),key]));
+    return Object.fromEntries(Object.entries(transactionHeaders).map(([field,aliases])=>{
+      const keys=aliases.map(alias=>headers.get(normalize(alias))).filter(key=>key!==undefined);
+      const raw=keys.map(key=>row[key]).filter(value=>value!=null&&String(value).trim()!=='');
+      const values=new Set(raw.map(value=>field==='paymentDate'?excelDate(value):normalize(field==='considerExpense'?expenseFlag(value):value)));
+      return [field,{state:!keys.length?'absent':!raw.length?'blank':values.size!==1||values.has('')?'invalid':'explicit',...(raw.length?{raw}:{})}];
+    }));
+  }
+  function transaction(row,kind,index,{fieldEvidence=false}={}){
     const isTransfer=kind==='Transferência';
     const postedDate=excelDate(pick(row,'Lançamento','Lançamento_Ori','Data'));
-    const paymentDate=excelDate(pick(row,'Pagamento','Efetivação','Data de pagamento','Pago'));
+    const paymentDate=excelDate(pick(row,...transactionHeaders.paymentDate));
     const dueDate=excelDate(pick(row,'Vencimento','Vencimento_Ori','Data'));
     const date=paymentDate||dueDate||postedDate;
     const description=String(pick(row,'Descrição','Descrição_Ori','Descricao','Histórico','Historico')||`${kind} ${index+1}`);
     const cashAmount=number(pick(row,'Valor','Valor (R$)','Total')),amount=Math.abs(cashAmount);
-    return {id:`${normalize(kind)}-${index}-${date}-${amount}`,kind,date,cashAmount,postedDate,dueDate,paymentDate,description,amount,category:String(pick(row,'Categoria')||''),subcategory:String(pick(row,'Subcategoria')||''),account:String(pick(row,isTransfer?'Conta Origem':'Conta',...(isTransfer?['Conta de origem','Origem']:[]),'Conta')||''),destination:String(pick(row,'Conta Destino','Conta de destino','Destino')||''),card:String(pick(row,'Cartão','Cartao')||''),expenseType:String(pick(row,'Tipo de Despesa')||''),considerExpense:String(pick(row,'Considerar Despesa')||''),status:String(pick(row,'Situação','Situacao','Status')||(paymentDate?'Efetivada':'Pendente')),recurrence:String(pick(row,'Recorrência','Recorrencia')||''),installments:String(pick(row,'Parcelas')||''),notes:String(pick(row,'Observação','Observacao')||''),source:'Planilha'};
+    return {id:`${normalize(kind)}-${index}-${date}-${amount}`,kind,date,cashAmount,postedDate,dueDate,paymentDate,description,amount,category:String(pick(row,'Categoria')||''),subcategory:String(pick(row,'Subcategoria')||''),account:String(pick(row,isTransfer?'Conta Origem':'Conta',...(isTransfer?['Conta de origem','Origem']:[]),'Conta')||''),destination:String(pick(row,'Conta Destino','Conta de destino','Destino')||''),card:String(pick(row,'Cartão','Cartao')||''),expenseType:String(pick(row,...transactionHeaders.expenseType)||''),considerExpense:expenseFlag(pick(row,...transactionHeaders.considerExpense)),status:String(pick(row,...transactionHeaders.status)||(paymentDate?'Efetivada':'Pendente')),recurrence:String(pick(row,'Recorrência','Recorrencia')||''),installments:String(pick(row,'Parcelas')||''),notes:String(pick(row,'Observação','Observacao')||''),source:'Planilha',...(fieldEvidence?{importFieldEvidence:transactionFieldEvidence(row)}:{})};
   }
   function seriesRow(row){
     const date=excelDate(pick(row,'Mês','Mes','Data'));
@@ -26,11 +42,11 @@
   }
   function genericInvestment(row,index){const date=excelDate(pick(row,'Mês','Mes','Data','Competência','Competencia'));const actual=number(pick(row,'Realizado','Valor Atual','Saldo','Investimento Atual','Valor'));const projected=number(pick(row,'Projetado','Projeção','Projecao','Meta','Valor Projetado'));return {id:`inv-${index}-${date}`,date,description:String(pick(row,'Descrição','Descricao','Investimento','Produto')||`Investimento ${index+1}`),institution:String(pick(row,'Instituição','Instituicao','Banco','Corretora','Conta')||''),type:String(pick(row,'Tipo','Classe','Categoria')||''),actual,projected,rate:number(pick(row,'Rentabilidade','Taxa','Taxa Anual')),horizon:excelDate(pick(row,'Vencimento','Prazo')),source:'Planilha'};}
   function genericLoan(row,index){const date=excelDate(pick(row,'Mês','Mes','Data','Competência','Competencia'));return {id:`loan-${index}-${date}`,date,description:String(pick(row,'Descrição','Descricao','Contrato','Empréstimo','Emprestimo')||`Empréstimo ${index+1}`),creditor:String(pick(row,'Credor','Banco','Instituição','Instituicao')||''),balance:number(pick(row,'Saldo Devedor','Saldo','Realizado','Valor Atual')),projected:number(pick(row,'Saldo Projetado','Projetado','Projeção','Projecao')),installment:number(pick(row,'Parcela','Prestação','Prestacao')),rate:number(pick(row,'Taxa','Juros')),maturity:excelDate(pick(row,'Vencimento','Prazo')),status:String(pick(row,'Situação','Situacao','Status')||'Ativo'),source:'Planilha'};}
-  function mapWorkbook(book,XLSX){
+  function mapWorkbook(book,XLSX,options){
     const sheet=n=>{const key=book.SheetNames.find(x=>normalize(x)===normalize(n));if(!key||!book.Sheets[key])return [];const ws=book.Sheets[key],cell=(c,r)=>ws[c+r]||ws[r-1]?.[XLSX.utils.decode_col(c)]||ws['!data']?.[r-1]?.[XLSX.utils.decode_col(c)];return XLSX.utils.sheet_to_json(ws,{defval:'',raw:true}).map(row=>{const r=row.__rowNum__+1;if(n==='Neos Prev')return {...row,_earningsActual:!!cell('G',r)&&!cell('G',r).f,_balanceActual:!!cell('I',r)&&!cell('I',r).f};if(n==='FGTS')return {...row,_contributionExcluded:cell('E',r)?.f==='E'+(r-1),_balanceActual:!!cell('E',r)&&!cell('E',r).f};return row})};
-    const expenses=sheet('Despesas').map((r,i)=>transaction(r,'Despesa',i)).filter(x=>x.amount||x.description);
-    const income=sheet('Receitas').map((r,i)=>transaction(r,'Receita',i)).filter(x=>x.amount||x.description);
-    const transfers=sheet('Transferências').map((r,i)=>transaction(r,'Transferência',i)).filter(x=>x.amount||x.description);
+    const expenses=sheet('Despesas').map((r,i)=>transaction(r,'Despesa',i,options)).filter(x=>x.amount||x.description);
+    const income=sheet('Receitas').map((r,i)=>transaction(r,'Receita',i,options)).filter(x=>x.amount||x.description);
+    const transfers=sheet('Transferências').map((r,i)=>transaction(r,'Transferência',i,options)).filter(x=>x.amount||x.description);
     const netWorth=sheet('Resumo').map(seriesRow).filter(Boolean);
     const initialBalances=sheet('Configurações').map(row=>({account:String(pick(row,'Conta')||''),year:number(pick(row,'Ano')),amount:number(pick(row,'SaldoInicial','Saldo Inicial'))})).filter(x=>x.account&&x.year);
     const investments=sheet('Investimentos').map(genericInvestment).filter(x=>x.actual||x.projected||x.description&&!/^Investimento \d+$/.test(x.description));
@@ -39,13 +55,13 @@
     const sourceTables=Object.fromEntries(['Neos Prev','INSS','FGTS','Resumo','Configurações'].map(name=>[name,sheet(name)]));
     return {transactions:[...expenses,...income,...transfers],netWorth,initialBalances,investments,loans,auxiliary,sourceTables,source:{name:'Controle das finanças',sheets:book.SheetNames,counts:{Despesas:expenses.length,Receitas:income.length,Transferências:transfers.length,SaldosIniciais:initialBalances.length,Investimentos:investments.length,Empréstimos:loans.length,Auxiliares:auxiliary.length},importedAt:new Date().toISOString()}};
   }
-  function mapReport(book,XLSX,fileName='Relatório'){
-    if(book.SheetNames.some(x=>normalize(x)==='despesas')&&book.SheetNames.some(x=>normalize(x)==='receitas'))return mapWorkbook(book,XLSX);
+  function mapReport(book,XLSX,fileName='Relatório',options){
+    if(book.SheetNames.some(x=>normalize(x)==='despesas')&&book.SheetNames.some(x=>normalize(x)==='receitas'))return mapWorkbook(book,XLSX,options);
     const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:'',raw:true});const name=normalize(fileName);
     const auxKind=name.includes('neos')?'Neos Prev':name.includes('inss')?'INSS':name.includes('fgts')?'FGTS':'';
     if(auxKind){const auxiliary=rows.map((row,index)=>({id:`${normalize(auxKind)}-${index}`,kind:auxKind,date:excelDate(pick(row,'Mês','Mes','Data')),description:String(pick(row,'Descrição','Descricao','Perfil')||auxKind),contribution:number(pick(row,'Contribuição','Contribuição (R$)','Contribuicao','Valor Contribuição (R$)')),balance:number(pick(row,'Saldo','Saldo (R$)')),source:fileName})).filter(x=>x.date||x.balance||x.contribution);return {transactions:[],netWorth:[],initialBalances:[],investments:[],loans:[],auxiliary,source:{name:fileName,sheets:book.SheetNames,counts:{[auxKind]:auxiliary.length},importedAt:new Date().toISOString()}};}
     let kind=name.includes('receita')?'Receita':name.includes('transfer')?'Transferência':'Despesa';
-    const transactions=rows.map((r,i)=>transaction(r,kind,i)).filter(x=>x.amount||x.description);
+    const transactions=rows.map((r,i)=>transaction(r,kind,i,options)).filter(x=>x.amount||x.description);
     return {transactions,netWorth:[],initialBalances:[],investments:[],loans:[],auxiliary:[],source:{name:fileName,sheets:book.SheetNames,counts:{[kind]:transactions.length},importedAt:new Date().toISOString()}};
   }
   function monthly(transactions){const out={};for(const t of transactions){if(!t.date)continue;const m=t.date.slice(0,7);out[m]??={month:m,income:0,expenses:0,transfers:0};if(t.kind==='Receita')out[m].income+=t.amount;else if(t.kind==='Despesa')out[m].expenses+=t.amount;else out[m].transfers+=t.amount}return Object.values(out).sort((a,b)=>a.month.localeCompare(b.month));}

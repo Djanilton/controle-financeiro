@@ -953,3 +953,32 @@ Branch `fix/cf-aud-rev001`, baseada em `1a4ed26`. [Issue #18](https://github.com
 | Investimentos, cartão, filtros e gráficos | Regressões de investimentos e roteiros de amostras de faturas, marcações, fontes somente leitura, filtros por mês e gráficos. Inventário sintético desktop/mobile preservado. | Fontes privadas e controles que aparecem só com dados específicos permanecem pendentes. |
 | PWA | Chromium verifica manifesto, ausência de controlador de service worker e acesso offline à página já aberta. | A abertura a frio exige service worker, cache versionado dos recursos e estratégia de atualização. Escopo mantido. |
 | Migração e MCP real | Bloqueios existentes preservados. | Dependem de autorização e da comprovação contratual e operacional. |
+
+## CF-AUD-REV005 — Conciliação e evidência nas reimportações
+
+Branch `fix/cf-aud-rev005`, baseada na main auditada `efb79d6`. Os IDs das revisões anteriores permanecem como referência.
+
+| Área | Correção e evidência sintética | Homologação restante |
+|---|---|---|
+| Conciliação da base | Correspondência integral respeita multiplicidade e precede identidade local/remota. A chave financeira considera o contexto da ocorrência e gera propostas sem decisão automática. Identidades repetidas, vínculos conflitantes e exclusões sem prova continuam exigindo revisão. Testes com registros reordenados, rateios e 30, 50 e 100 mil ocorrências. | Auditoria independente antes do merge. |
+| Transferências e vínculos | O parser documenta campos ausentes, vazios, explícitos e inválidos. Reimportações com correspondência única mantêm IDs, pagamento anterior e vínculos quando a fonte é omissa. Uma mudança corroborada pode efetivar um pendente. Contradições e correspondências ambíguas retêm a base anterior e registram as duas evidências para revisão em Importações. A reaplicação de camadas passou com XLSX sintéticos. | Confirmar os cabeçalhos e conflitos com relatórios autorizados durante a homologação. |
+| Classificação de despesas | Aliases de cabeçalho exercitados em planilha fictícia. A classificação explícita permanece disponível para filtros e projeções. Fallbacks existentes são usados para campos sem classificação explícita. | Homologação das escolhas privadas e dos totais derivados. |
+| Interface e isolamento | Resumo por tipo, filtro de competência, agrupamento, visualização de transações e camadas em separado, valores e campos lado a lado no desktop e empilhados no celular. JSON integral disponível para inspeção. O Chromium confirma o bloqueio de escrita durante comparação, e o Node cobre revisão iniciada durante a leitura do relatório. | Revisão visual e funcional independente dos artefatos sintéticos. |
+
+## CF-AUD-REV006 — Atomicidade da reimportação consolidada
+
+[PR #22](https://github.com/Djanilton/controle-financeiro/pull/22) · Branch `fix/cf-aud-rev005` · Candidato auditado `d58eeb3`.
+
+| Área | Estado e evidência | Homologação restante |
+|---|---|---|
+| Base consolidada e camadas | **Validado com dados sintéticos.** Os dois cenários reproduziram a perda de saldos, patrimônio e campos desconhecidos no candidato auditado. As tabelas e camadas agora são preparadas antes da troca da base inteira. Um conflito inicial ou numa camada posterior conserva a base anterior e registra somente as evidências e o log da revisão. Ausência ou vazio de tabela ou tipo de lançamento preserva os dados anteriores. | Auditoria independente CF-AUD-REV007. |
+| Manifesto e persistência | **Validado com dados sintéticos.** O manifesto distingue revisão pendente da última versão aplicada. A pendência permite nova tentativa com o mesmo ETag e hash após tratar o conflito. Em Chromium, o diagnóstico preserva a base em memória e IndexedDB e não agenda gravação Graph, mesmo com sessão autorizada. Guardas de revisão são verificadas antes da persistência. | Auditoria independente dos artefatos do PR. |
+
+## CF-AUD-REV007 — Diagnóstico local com sincronização já pendente
+
+[PR #22](https://github.com/Djanilton/controle-financeiro/pull/22) · Branch `fix/cf-aud-rev005` · Candidato auditado `4888f05`.
+
+| Área | Estado e evidência sintética | Homologação restante |
+|---|---|---|
+| Diagnóstico local e autorização de escrita | **Validado com dados sintéticos.** No candidato auditado, a checagem automática enviava a evidência de importação junto com uma alteração já pendente. O conflito inicial ou no replay agora revoga a autorização da aba e cancela o temporizador antes de registrar o diagnóstico. O IndexedDB conserva a evidência, as alterações anteriores, o estado pendente e o ETag. Foco, visibilidade e envio direto permanecem bloqueados enquanto houver pendência de importação. | Auditoria independente CF-AUD-REV008 antes do merge. |
+| Barreira de envio e retomada | **Validado com dados sintéticos.** A guarda final bloqueia o envio da base após a revogação. Uma requisição já entregue pode concluir com o payload anterior e o retorno confirmado do Graph atualiza o ETag normalmente. A sincronização volta somente após resolver as pendências em Importações e acionar **Autorizar e sincronizar**. No lote local, arquivos válidos já processados continuam na base local quando outro arquivo conflita. Somente um lote sem conflitos conserva o envio autorizado. | Auditoria independente do contrato de retomada e dos testes com envio simulado. |
