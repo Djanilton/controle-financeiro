@@ -96,7 +96,16 @@ function allocations(t){
   throw Error('A associação precisa de evidência individual e soma confirmada do rateio.');
  return parts;
 }
-const excelOriginalDue=row=>Observations.calendarDue(Core.pick(row.sourceFields||{},'Vencimento_Ori'));
+function excelOriginalDue(row){
+ const value=Core.pick(row.sourceFields||{},'Vencimento_Ori');
+ const calendar=Observations.calendarDue(value);
+ if(calendar)return calendar;
+ // A raw XLSX cell can contain a serial or a Brazilian calendar date.
+ if(!(Number.isInteger(value)&&value>60&&value<=2958465)&&
+    !(typeof value==='string'&&/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(value)))return null;
+ const date=Core.excelDate(value);
+ return validDate(date)?date:null;
+}
 const detailKey=(profile,detail,splitId)=>Observations.identityKey(profile,{id:detail.transaction.id,type:detail.type,occurrenceMonth:detail.month,splitId});
 function reviewedAssociation(decision,old,row,profile,observed=null){
  const {detail,t,due}=observed||readAssociation(decision.detail,profile);

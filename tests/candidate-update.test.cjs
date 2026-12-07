@@ -184,7 +184,7 @@ test('lote offline preserva parcela, transferência antiga e legitima retirada s
  const unsupportedShift=await C.previewReviewed(b,{...opts,decisions:captureFor([detail,installment])});
  assert.equal(unsupportedShift.passed,false);assert.deepEqual(unsupportedShift.candidate,b);
  assert.ok(unsupportedShift.associationBatch.some(x=>x.code==='EXCEL_MATCH_UNCONFIRMED'));
- row.sourceFields={Vencimento_Ori:'2026-10-31'};
+ row.sourceFields={Vencimento_Ori:'31/10/2026'};
  const result=await C.previewReviewed(b,{...opts,decisions:captureFor([detail,installment])});
  assert.equal(result.passed,true);assert.equal(result.preparedDecisions.associations.length,2);assert.deepEqual(result.preparedDecisions.acceptLostLinks,[]);
  assert.deepEqual(result.associationBatch,[]);assert.deepEqual(result.possibleDeletions.map(x=>x.id),['removed']);
@@ -199,7 +199,7 @@ test('lote offline preserva parcela, transferência antiga e legitima retirada s
 test('lote enriquece transferência nova e perda patrimonial nova sem acrescentar linhas ou pressupor flags',async()=>{
  const b=base(),excel=files(),expense=excel[0].transactions[0],transfer=excel[2].transactions[0];
  Object.assign(expense,{amount:10,cashAmount:-10});excel[0].expectedTotalMinor=-1000;
- Object.assign(transfer,{status:'Não informado',paymentDate:'',dueDate:'2026-10-31',sourceFields:{Vencimento_Ori:'2026-10-30'}});
+ Object.assign(transfer,{status:'Não informado',paymentDate:'',dueDate:'2026-10-31',sourceFields:{Vencimento_Ori:(Date.UTC(2026,9,30)-Date.UTC(1899,11,30))/86400000}});
  const details=[batchDetail('expense','new-loss',expense,{includedInTotals:false,consideredInStatistics:false,monthlySavings:null}),
   batchDetail('transfer','new-transfer',transfer,{originAccount:{id:'account'},destinationAccount:{id:'other'},
    dueDate:'2026-10-30 00:00:00',completed:true,effectiveDate:'2026-10-25 13:00:00'})];
