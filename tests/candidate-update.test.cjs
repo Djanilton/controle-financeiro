@@ -14,8 +14,41 @@ test('páginas, escopo, perfil, tipos e totais incompletos impedem substituiçã
 test('Excel e MCP não são misturados nem substituem por flags',()=>{assert.throws(()=>C.preview(base(),options({packet:packet()})),/OBSERVATION_CAPTURE_REQUIRED/);assert.throws(()=>C.preview(base(),options({excel:files(),packet:packet()})),/misture/)});
 test('pacote legado vazio não autoriza remoção MCP',()=>{assert.throws(()=>C.preview(base(),options({packet:packet()})),/OBSERVATION_CAPTURE_REQUIRED/);assert.throws(()=>C.preview(base(),options({excel:files(),packet:packet()})),/misture/)});
 test('mesma operação com IDs diferentes não é unida a protegido',()=>{const b=base(),f=files();b.manual.transactions.push({...f[0].transactions[0],id:'private'});const r=C.preview(b,options({excel:f}));assert.equal(r.passed,false);assert.deepEqual(r.candidate.data.transactions,b.data.transactions)});
-test('duplicidade dentro da fonte é bloqueada e IDs fora do período conservados',()=>{const f=files();f[0].transactions.push({...f[0].transactions[0],id:'different'});f[0].expectedCount=2;f[0].expectedTotalMinor=2000;assert.equal(C.preview(base(),options({excel:f})).passed,false)});
+test('multiplicidade documentada é preservada com IDs estáveis e sem dupla contagem',()=>{
+ const f=files();f[0].transactions.push({...f[0].transactions[0],id:'another-observed-row'});f[0].expectedCount=2;f[0].expectedTotalMinor=2000;
+ const first=C.preview(base(),options({excel:f}));assert.equal(first.passed,true);
+ const expenses=first.candidate.data.transactions.filter(t=>t.kind==='Despesa');
+ assert.equal(expenses.length,2);assert.equal(new Set(expenses.map(t=>t.id)).size,2);
+ assert.deepEqual(C.preview(first.candidate,options({excel:f})).candidate,first.candidate);
+});
 test('até 2044 e período fora da cobertura não pode substituir',()=>{const f=files();f[1].transactions[0].dueDate='2044-12-01';f[1].transactions[0].date='2044-12-01';assert.ok(C.preview(base(),options({excel:f,period:{from:'2026-10-01',to:'2044-12-31'}})).candidate.data.transactions.some(t=>t.dueDate==='2044-12-01'));assert.throws(()=>C.preview(base(),options({excel:f,period:{from:'2026-09-01',to:'2026-10-31'}})));assert.throws(()=>C.preview(base(),options({packet:packet(),asOf:'2026-11-01'})))});
 test('Planilha genérica exige opção explícita de gestão',()=>{const b=base(),t={...files()[0].transactions[0],id:'legacy',source:'Planilha'};b.data.transactions.push(t);assert.equal(C.preview(b,options({excel:files()})).passed,false);assert.equal(C.preview(b,options({excel:files(),includeLegacyPlanilha:true})).passed,true)});
 test('pacote legado não estabelece precedência de substituição MCP',()=>{assert.throws(()=>C.preview(base(),options({packet:packet()})),/OBSERVATION_CAPTURE_REQUIRED/);assert.throws(()=>C.preview(base(),options({excel:files(),packet:packet()})),/misture/)});
 test('controles independentes de arquivo inteiro são distintos dos controles opcionais da janela',()=>{const excel=files();for(const f of excel){f.transactions.push({...structuredClone(f.transactions[0]),id:'outside-'+f.name,dueDate:'2027-01-10',date:'2027-01-10'});f.expectedCount=2;f.expectedTotalMinor*=2;f.windowControl={from:'2026-10-01',to:'2026-10-31',expectedCount:1,expectedTotalMinor:f.expectedTotalMinor/2}}const opts=options({excel,period:{from:'2026-10-01',to:'2026-10-31'}});assert.equal(C.preview(base(),opts).passed,true);excel[0].windowControl.expectedCount=2;assert.throws(()=>C.preview(base(),opts),/janela/);excel[0].windowControl.expectedCount=1;excel[0].expectedCount=1;assert.throws(()=>C.preview(base(),opts),/Contagens/)});
+
+test('renovação de conjunto aceita mudança e retirada no perfil gerenciado, preservando vínculo e transferência efetivada',()=>{
+ const f=files(),b=base(),old={...f[2].transactions[0],id:'linked-local',source:'Planilha',status:'Efetivada',paymentDate:'2026-09-29',extra:{preserve:true},minhasFinancas:{profileId:'test',remoteId:'opaque-transfer',occurrenceMonth:'2026-10',observationVersion:'synthetic'}};
+ require('../minhas-financas-core.js').rebaseImportFingerprint(old);
+ const removed={...f[0].transactions[0],id:'absent',source:'Planilha',description:'Ausência documentada'};
+ const edited={...old,id:'local-edit',description:'Edição local',minhasFinancas:undefined,manualOverride:true};
+ const outside={...removed,id:'outside',dueDate:'2026-09-30',paymentDate:'2026-10-10'};
+ const undated={...removed,id:'undated',dueDate:'',date:'2026-10-10'};
+ const other={...removed,id:'other',candidateImport:{dataset:'different'}};
+ b.data.transactions.push(old,removed,edited,outside,undated,other);
+ b.data.transactionImports={'Transferência':{cutoff:'2026-10-01',transactions:[old]},Despesa:{cutoff:'2026-10-01',transactions:[removed]}};
+ Object.assign(f[2].transactions[0],{status:'Não informado',paymentDate:'',effectiveDateKnown:false,amount:18,cashAmount:18});
+ f[2].expectedTotalMinor=1800;
+ const opts=options({excel:f,includeLegacyPlanilha:true,period:{from:'2026-10-01',to:'2044-12-31'}}),r=C.preview(b,opts);
+ assert.equal(r.passed,true);
+ assert.deepEqual(r.possibleDeletions.map(x=>x.id),['absent']);
+ const next=r.candidate.data.transactions.find(t=>t.id==='linked-local');
+ assert.equal(next.minhasFinancas.remoteId,'opaque-transfer');assert.equal(next.paymentDate,'2026-09-29');assert.equal(next.status,'Efetivada');
+ assert.deepEqual(next.extra,{preserve:true});
+ assert.deepEqual(r.candidate.data.transactionImports['Transferência'].transactions,[next]);
+ assert.ok(!r.candidate.data.transactionImports.Despesa.transactions.some(t=>t.id==='absent'));
+ assert.deepEqual(r.candidate.data.transactions.filter(t=>['local-edit','outside','undated','other'].includes(t.id)),[edited,outside,undated,other]);
+ assert.deepEqual(C.preview(r.candidate,opts).candidate,r.candidate);
+ const ambiguous=structuredClone(b);ambiguous.data.transactions.push({...old,id:'other-link',minhasFinancas:{profileId:'test',remoteId:'another',occurrenceMonth:'2026-10'}});
+ const conflict=C.preview(ambiguous,opts);
+ assert.equal(conflict.passed,false);assert.deepEqual(conflict.candidate,ambiguous);
+});

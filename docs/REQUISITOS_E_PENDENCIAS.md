@@ -425,6 +425,10 @@ Riscos preservados: K de candidatos ambíguos pode crescer quadraticamente; stru
 **CI remoto confirmado da otimização:** PR https://github.com/Djanilton/controle-financeiro/pull/7, implementação `8e384e5bf86b28b7a3f3812d8fe5bb0d0ad5cfb5`; execução https://github.com/Djanilton/controle-financeiro/actions/runs/40236356385 concluída com success, incluindo regressão Node/validador e testes Chromium com desempenho/paginação/exportação. Sem merge/deploy/sincronização real. Publicação depende de autorização posterior e não equivale à validação do Edge com base real.
 
 
+### CF-AUD-REV015 — Carga Excel por vencimento
+
+**CAND-03 / CAND-04.** A candidata renova o conjunto gerenciado na janela comprovada pelas três exportações. Vínculo MCP do mesmo perfil não impede a renovação. O identificador e os metadados anteriores são reutilizados somente em correspondência inequívoca. Multiplicidade respaldada pelos controles da fonte é conservada; choques de identidade, perda de vínculo em grupo indistinguível e interferência em protegidos bloqueiam a prévia. Confirmações de efetivação omitidas em transferências permanecem quando a identidade é inequívoca e a fonte não contradiz o dado. Camadas gerenciadas existentes são atualizadas junto com o operacional para impedir reintrodução por replay. Testes sintéticos cobrem vencimento, período fora do corte, retirada, vínculos, camadas e idempotência. Homologação privada independente pendente.
+
 ### MCP direto — rede e descoberta OAuth (25/10/2026, America/Fortaleza)
 
 **Status: em andamento; leitura autenticada bloqueada.** Execução cloud na revisão 2, com observed_spec_revision 2 e observations_current true. Ambos os domínios constam na configuração retornada e em `/etc/codex/network-policy.json`. O status da política retorna unknown, portanto não comprova enforcement; os testes abaixo comprovam acesso aos destinos nesta execução, via proxy herdado e com verificação TLS habilitada.
