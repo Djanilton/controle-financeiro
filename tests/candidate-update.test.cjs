@@ -52,3 +52,79 @@ test('renovação de conjunto aceita mudança e retirada no perfil gerenciado, p
  const conflict=C.preview(ambiguous,opts);
  assert.equal(conflict.passed,false);assert.deepEqual(conflict.candidate,ambiguous);
 });
+
+test('equivalências de recorrência são específicas do tipo e não alteram o texto da fonte',()=>{
+ for(const [kind,legacy,current,same] of [
+  ['Receita','M','Fixa mensal',true],['Transferência','Mensal','Fixa',true],['Despesa','F','Fixa mensal',true],
+  ['Despesa','M','Parcelada',true],['Despesa','M','Fixa',false],['Receita','P','Mensal',false]
+ ]){
+  const f=files(),row=f.find(file=>file.transactions[0].kind===kind).transactions[0];
+  const b=base(),old={...row,id:'legacy-opaque',source:'Planilha',recurrence:legacy,minhasFinancas:{profileId:'test',remoteId:'proof',occurrenceMonth:'2026-10'}};
+  b.data.transactions.push(old);row.recurrence=current;
+  const r=C.preview(b,options({excel:f,includeLegacyPlanilha:true}));
+  assert.equal(r.passed,same);
+  if(same){
+   const linked=r.candidate.data.transactions.find(t=>t.id===old.id);
+   assert.equal(linked.recurrence,current);assert.equal(linked.minhasFinancas.remoteId,'proof');
+  }else assert.deepEqual(r.candidate,b);
+ }
+});
+
+function adjustedFixture(){
+ const excel=files(),row=excel[2].transactions[0],b=base();
+ Object.assign(row,{dueDate:'2026-11-02',date:'2026-11-02',status:'Não informado',paymentDate:'',recurrence:'Fixa mensal'});
+ const old={...row,id:'local-transfer',source:'Planilha',dueDate:'2026-10-31',date:'2026-10-31',recurrence:'M',notes:'Preservar local',
+  minhasFinancas:{profileId:'test',remoteId:'opaque-rec',occurrenceMonth:'2026-10',accountId:'origin',destinationAccountId:'destination'}};
+ b.data.transactions.push(old);
+ b.data.transactionImports={'Transferência':{transactions:[old],cutoff:'2026-10-01'}};
+ const request={profileId:'test',transactionId:'opaque-rec',type:'transferencia',month:'2026-10',requestUpdateOpenFinance:false};
+ const transaction={id:request.transactionId,profileId:'test',dueDate:'2026-10-31 00:00:00',originalDate:'2026-10-31',referenceDate:'2026-10-15',
+  effectiveDate:'2026-10-30 12:30:00',completed:true,originAccount:{id:'origin'},destinationAccount:{id:'destination'},consideredInStatistics:false,
+  monetaryProjection:{baseCurrency:'BRL',baseScale:2,status:'confirmed',pendingReason:null,equivalentMinor:'1200'}};
+ const detail={tool:'get_transaction_details',request,payload:{structuredContent:{data:{type:'transfer',month:'2026-10',profile:{id:'test'},transaction}}}};
+ const opts=options({excel,includeLegacyPlanilha:true,baseEtag:'synthetic-etag',period:{from:'2026-10-01',to:'2026-11-30'}});
+ return {b,row,detail,opts};
+}
+test('prova privada preserva identidade, data original, efetivação e conta de uma transferência sem duplicar a virada do mês',async()=>{
+ const {b,detail,opts}=adjustedFixture();
+ const review=await C.previewReviewed(b,opts);
+ assert.equal(review.passed,false);assert.equal(review.associationReview.find(x=>x.state==='ambiguo').candidates[0].dueDate,'2026-11-02');
+ const decisions={schema:'candidate-excel-decisions-v1',binding:review.evidenceBinding,acceptLostLinks:[],
+  associations:[{oldId:'local-transfer',sourceRef:{file:opts.excel[2].name,rowIndex:0},detail}]};
+ const resolved=await C.previewReviewed(b,{...opts,decisions}),next=resolved.candidate.data.transactions.find(t=>t.id==='local-transfer');
+ assert.equal(resolved.passed,true);assert.equal(resolved.possibleDeletions.length,0);assert.equal(next.dueDate,'2026-11-02');
+ assert.equal(next.candidateImport.dueEvidence.mcp,'2026-10-31');assert.equal(next.candidateImport.dueEvidence.referenceDate,'2026-10-15');
+ assert.equal(next.paymentDate,'2026-10-30');assert.equal(next.status,'Efetivada');
+ assert.equal(next.consideredInStatistics,false);assert.equal(next.notes,'Preservar local');
+ assert.ok(!Object.hasOwn(next,'includedInTotals'));assert.equal(next.minhasFinancas.occurrenceMonth,'2026-10');
+ assert.deepEqual(resolved.candidate.data.transactionImports['Transferência'].transactions,[next]);
+ assert.ok(resolved.dailyImpact.some(r=>r.basis==='efetivação'&&r.day==='2026-10-30'&&r.afterCount===1));
+ assert.deepEqual(C.preview(resolved.candidate,opts).candidate,resolved.candidate);
+ await assert.rejects(C.previewReviewed(b,{...opts,baseEtag:'changed',decisions}),/ETag/);
+ const altered=structuredClone(decisions);altered.associations[0].detail.payload.structuredContent.data.transaction.destinationAccount.id='wrong';
+ await assert.rejects(C.previewReviewed(b,{...opts,decisions:altered}),/Conta/);
+ const boundary=await C.previewReviewed(b,{...opts,period:{from:'2026-11-01',to:'2026-11-30'}});
+ assert.equal(boundary.passed,false);assert.match(boundary.conflicts[0].reason,/borda/);
+ assert.deepEqual(boundary.candidate,b);
+});
+
+test('perda patrimonial sinalizada permanece fora do consumo e retirada recorrente é restrita à ocorrência',async()=>{
+ const b=base(),excel=files(),expense=excel[0].transactions[0],income=excel[1].transactions[0];
+ expense.amount=10;expense.cashAmount=-10;excel[0].expectedTotalMinor=-1000;
+ const old={...expense,id:'local-loss',source:'Planilha',minhasFinancas:{profileId:'test',remoteId:'loss',occurrenceMonth:'2026-10',accountId:'portfolio'}};
+ const occurrence={...income,id:'income-oct',source:'Planilha',recurrence:'Fixa',minhasFinancas:{profileId:'test',remoteId:'series-opaque',occurrenceMonth:'2026-10',originId:'origin'}};
+ const next={...occurrence,id:'income-nov',date:'2026-11-10',dueDate:'2026-11-10',minhasFinancas:{...occurrence.minhasFinancas,occurrenceMonth:'2026-11'}};
+ b.data.transactions.push(old,occurrence,next);
+ excel[1].transactions=[];excel[1].expectedCount=0;excel[1].expectedTotalMinor=0;
+ const opts=options({excel,includeLegacyPlanilha:true,baseEtag:'local',period:{from:'2026-10-01',to:'2026-10-31'}});
+ const detail={tool:'get_transaction_details',request:{profileId:'test',transactionId:'loss',type:'despesa',month:'2026-10',requestUpdateOpenFinance:false},
+  payload:{structuredContent:{data:{type:'expense',month:'2026-10',profile:{id:'test'},transaction:{id:'loss',profileId:'test',dueDate:expense.dueDate,
+   account:{id:'portfolio'},includedInTotals:false,consideredInStatistics:false,monetaryProjection:{baseCurrency:'BRL',baseScale:2,status:'confirmed',pendingReason:null,equivalentMinor:'-1000'}}}}}};
+ const binding=(await C.previewReviewed(b,opts)).evidenceBinding;
+ const r=await C.previewReviewed(b,{...opts,decisions:{schema:'candidate-excel-decisions-v1',binding,acceptLostLinks:[],associations:[{oldId:'local-loss',sourceRef:{file:excel[0].name,rowIndex:0},detail}]}});
+ assert.ok(r.passed);assert.deepEqual(r.possibleDeletions.map(x=>x.id),['income-oct']);assert.ok(r.possibleDeletions[0].remoteIdentity);
+ const loss=r.candidate.data.transactions.find(t=>t.id==='local-loss');
+ assert.equal(loss.cashAmount,-10);assert.equal(loss.includedInTotals,false);assert.equal(loss.consideredInStatistics,false);
+ assert.ok(!('monthlySavings' in loss));assert.deepEqual(r.candidate.data.transactions.find(t=>t.id==='income-nov'),next);
+ assert.deepEqual(C.preview(r.candidate,opts).candidate,r.candidate);
+});

@@ -429,6 +429,10 @@ Riscos preservados: K de candidatos ambíguos pode crescer quadraticamente; stru
 
 **CAND-03 / CAND-04.** A candidata renova o conjunto gerenciado na janela comprovada pelas três exportações. Vínculo MCP do mesmo perfil não impede a renovação. O identificador e os metadados anteriores são reutilizados somente em correspondência inequívoca. Multiplicidade respaldada pelos controles da fonte é conservada; choques de identidade, perda de vínculo em grupo indistinguível e interferência em protegidos bloqueiam a prévia. Confirmações de efetivação omitidas em transferências permanecem quando a identidade é inequívoca e a fonte não contradiz o dado. Camadas gerenciadas existentes são atualizadas junto com o operacional para impedir reintrodução por replay. Testes sintéticos cobrem vencimento, período fora do corte, retirada, vínculos, camadas e idempotência. Homologação privada independente pendente.
 
+### CF-AUD-REV016 — Vencimento e identidade na renovação Excel
+
+**CAND-03 / CAND-04.** Chaves de recorrência por tipo, preservação de vencimentos comprovados e decisões privadas vinculadas a base, fonte, janela e ETag. Divergências na borda não duplicam lançamentos. A prévia discrimina vínculos, perdas, retiradas e impacto diário. Transferências e flags patrimoniais usam somente evidência da ocorrência. O fluxo de substituição continua por conjunto; somente associações incertas com risco de perda são destacadas para revisão. Testes sintéticos dirigidos; homologação privada continua pendente.
+
 ### MCP direto — rede e descoberta OAuth (25/10/2026, America/Fortaleza)
 
 **Status: em andamento; leitura autenticada bloqueada.** Execução cloud na revisão 2, com observed_spec_revision 2 e observations_current true. Ambos os domínios constam na configuração retornada e em `/etc/codex/network-policy.json`. O status da política retorna unknown, portanto não comprova enforcement; os testes abaixo comprovam acesso aos destinos nesta execução, via proxy herdado e com verificação TLS habilitada.
