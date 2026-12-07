@@ -140,3 +140,99 @@ test('perda revisada de vínculo é distinguida de retirada sem similar e não a
  assert.equal(r.linkTotals.find(x=>x.state==='perdido').count,1);
  assert.deepEqual(C.preview(r.candidate,opts).candidate,r.candidate);
 });
+
+test('sufixo comprovado de parcela só altera a comparação, preservando multiplicidade e vencimento',()=>{
+ for(const [recurrence,installments,description,matched] of [
+  ['Parcelada','2/5','Compra 02/05',true],['Parcelada','2/5','Compra 3/5',false],
+  ['Parcelada','','Compra 2/5',false],['Fixa','2/5','Compra 2/5',false],['Parcelada','2/5','Compra item2/5',false]
+ ]){
+  const b=base(),excel=files(),row=excel[0].transactions[0];
+  Object.assign(row,{description,recurrence,installments,sourceFields:{Descrição:description}});
+  const old={...row,id:'old-installment',description:'Compra',notes:'Nota original',source:excel[0].name,
+   minhasFinancas:{profileId:'test',remoteId:'installment',occurrenceMonth:'2026-10'}};
+  b.data.transactions.push(old);
+  const r=C.preview(b,options({excel}));
+  if(matched){
+   const next=r.candidate.data.transactions.find(x=>x.id===old.id);
+   assert.equal(next.description,description);assert.equal(next.sourceFields.Descrição,description);assert.equal(next.notes,old.notes);
+   const duplicate={...row,id:'second'};excel[0].transactions.push(duplicate);excel[0].expectedCount=2;excel[0].expectedTotalMinor=2000;
+   assert.equal(C.preview(b,options({excel})).passed,false);
+   excel[0].transactions.pop();excel[0].expectedCount=1;excel[0].expectedTotalMinor=1000;
+  }else assert.equal(r.candidate.data.transactions.filter(x=>x.source===excel[0].name).some(x=>x.id===old.id),false);
+  row.dueDate='2026-10-13';
+  const shifted=C.preview(b,options({excel}));
+  if(matched){assert.equal(shifted.passed,false);assert.equal(shifted.associationReview[0].candidates[0].dueDate,'2026-10-13')}
+ }
+});
+function batchDetail(type,id,row,fields={}){
+ const money=n=>({baseCurrency:'BRL',baseScale:2,status:'confirmed',equivalentMinor:String(n),pendingReason:null});
+ const transaction={id,profileId:'test',description:row.description,dueDate:row.dueDate,account:{id:'account'},
+  monetaryProjection:money(Math.round((row.cashAmount??row.amount)*100)),...fields};
+ return {tool:'get_transaction_details',request:{profileId:'test',type,transactionId:id,month:'2026-10',requestUpdateOpenFinance:false},
+  payload:{structuredContent:{data:{type,month:'2026-10',profile:{id:'test'},transaction}}}};
+}
+const captureFor=details=>({schema:'minhas-financas-observations-v1',profileId:'test',queries:[],details});
+const localLink=(remoteId,localName)=>({profileId:'test',remoteId,localName});
+test('lote offline preserva parcela, transferência antiga e legitima retirada sem correspondente',async()=>{
+ const {b,row,detail,opts}=adjustedFixture(),excel=opts.excel,expense=excel[0].transactions[0];
+ Object.assign(expense,{description:'Compra sintética 2/5',recurrence:'Parcelada',installments:'2/5'});
+ const previous={...expense,id:'existing-installment',description:'Compra sintética',source:excel[0].name,
+  minhasFinancas:{profileId:'test',remoteId:'part-old',occurrenceMonth:'2026-10',accountId:'origin',originId:'series'}};
+ b.data.transactions.push(previous,{...previous,id:'removed',description:'Fora da nova fonte',minhasFinancas:{...previous.minhasFinancas,remoteId:'removed'}});
+ Object.assign(detail.payload.structuredContent.data.transaction,{description:row.description,recurrence:'M'});
+ const installment=batchDetail('expense','part-old',expense,{description:previous.description,account:{id:'origin'},recurrence:'M',originId:'series',installmentNumber:2,installmentsCount:5});
+ const result=await C.previewReviewed(b,{...opts,decisions:captureFor([detail,installment])});
+ assert.equal(result.passed,true);assert.equal(result.preparedDecisions.associations.length,2);assert.deepEqual(result.preparedDecisions.acceptLostLinks,[]);
+ assert.deepEqual(result.associationBatch,[]);assert.deepEqual(result.possibleDeletions.map(x=>x.id),['removed']);
+ const transfer=result.candidate.data.transactions.find(x=>x.id==='local-transfer');
+ assert.equal(transfer.paymentDate,'2026-10-30');assert.equal(transfer.status,'Efetivada');assert.equal(transfer.dueDate,'2026-11-02');
+ assert.equal(result.candidate.data.transactions.find(x=>x.id===previous.id).description,expense.description);
+ assert.deepEqual((await C.previewReviewed(b,{...opts,decisions:result.preparedDecisions})).candidate,result.candidate);
+ await assert.rejects(C.previewReviewed(b,{...opts,baseEtag:'different',decisions:result.preparedDecisions}),/ETag/);
+ const rejected=await C.previewReviewed(b,{...opts,decisions:captureFor([detail,detail,installment])});
+ assert.equal(rejected.passed,false);assert.ok(rejected.associationBatch.some(x=>x.code==='BATCH_ASSOCIATION_CONFLICT'));assert.deepEqual(rejected.candidate,b);
+});
+test('lote enriquece transferência nova e perda patrimonial nova sem acrescentar linhas ou pressupor flags',async()=>{
+ const b=base(),excel=files(),expense=excel[0].transactions[0],transfer=excel[2].transactions[0];
+ Object.assign(expense,{amount:10,cashAmount:-10});excel[0].expectedTotalMinor=-1000;
+ Object.assign(transfer,{status:'Não informado',paymentDate:'',dueDate:'2026-10-31',sourceFields:{Vencimento_Ori:'2026-10-30'}});
+ const details=[batchDetail('expense','new-loss',expense,{includedInTotals:false,consideredInStatistics:false}),
+  batchDetail('transfer','new-transfer',transfer,{originAccount:{id:'account'},destinationAccount:{id:'other'},
+   dueDate:'2026-10-30 00:00:00',completed:true,effectiveDate:'2026-10-25 13:00:00'})];
+ const opts=options({excel,decisions:captureFor(details),baseEtag:'etag',accountLinks:[localLink('account','Conta'),localLink('other','Outra')]});
+ const result=await C.previewReviewed(b,opts);
+ assert.equal(result.passed,true);assert.equal(result.preparedDecisions.associations.length,2);
+ assert.ok(result.preparedDecisions.associations.every(x=>!('oldId' in x)));
+ const next=result.candidate.data.transactions.find(x=>x.minhasFinancas?.remoteId==='new-transfer');
+ assert.equal(next.status,'Efetivada');assert.equal(next.paymentDate,'2026-10-25');assert.equal(next.dueDate,'2026-10-31');
+ assert.ok(!('monthlySavings' in next));assert.equal(next.minhasFinancas.destinationAccountId,'other');
+ const loss=result.candidate.data.transactions.find(x=>x.minhasFinancas?.remoteId==='new-loss');
+ assert.equal(loss.cashAmount,-10);assert.equal(loss.includedInTotals,false);assert.equal(loss.consideredInStatistics,false);
+ assert.equal(result.candidate.data.transactions.length,4);
+ assert.deepEqual((await C.previewReviewed(result.candidate,opts)).candidate,result.candidate);
+ assert.deepEqual(C.undo(result),b);
+});
+test('rateio só vincula com IDs individuais, valor definitivo e todas as linhas Excel sem duplicar o total',async()=>{
+ const b=base(),excel=files(),first=excel[0].transactions[0];
+ Object.assign(first,{category:'Grupo A',amount:4,cashAmount:4});
+ const second={...first,category:'Grupo B',amount:6,cashAmount:6};
+ excel[0].transactions.push(second);excel[0].expectedCount=2;
+ const projected=n=>({baseCurrency:'BRL',baseScale:2,status:'confirmed',pendingReason:null,equivalentMinor:n});
+ const detail=batchDetail('expense','parent',first,{monetaryProjection:projected('1000'),categorySplits:[
+  {id:'part-a',description:first.category,monetaryProjection:projected('400')},
+  {id:'part-b',description:second.category,monetaryProjection:projected('600')}
+ ]});
+ const opts=options({excel,baseEtag:'etag',accountLinks:[localLink('account','Conta')],decisions:captureFor([detail])});
+ const accepted=await C.previewReviewed(b,opts);
+ assert.equal(accepted.passed,true);assert.equal(accepted.preparedDecisions.associations.length,2);
+ const rows=accepted.candidate.data.transactions.filter(x=>x.kind==='Despesa');
+ assert.deepEqual(rows.map(x=>x.minhasFinancas.splitId),['part-a','part-b']);
+ assert.equal(new Set(rows.map(x=>x.id)).size,2);assert.equal(rows.reduce((n,x)=>n+x.cashAmount,0),10);
+ assert.deepEqual((await C.previewReviewed(b,{...opts,decisions:accepted.preparedDecisions})).candidate,accepted.candidate);
+ const incomplete=structuredClone(accepted.preparedDecisions);incomplete.associations.pop();
+ await assert.rejects(C.previewReviewed(b,{...opts,decisions:incomplete}),/Rateio incompleto/);
+ detail.payload.structuredContent.data.transaction.categorySplits[1].monetaryProjection.equivalentMinor='601';
+ const unresolved=await C.previewReviewed(b,opts);
+ assert.equal(unresolved.preparedDecisions.associations.length,0);assert.equal(unresolved.associationBatch[0].code,'DETAIL_EVIDENCE_UNCONFIRMED');
+ assert.ok(unresolved.candidate.data.transactions.every(x=>!x.minhasFinancas));
+});

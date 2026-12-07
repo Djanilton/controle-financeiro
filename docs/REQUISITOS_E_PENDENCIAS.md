@@ -433,6 +433,18 @@ Riscos preservados: K de candidatos ambíguos pode crescer quadraticamente; stru
 
 **CAND-03 / CAND-04.** Chaves de recorrência por tipo, preservação de vencimentos comprovados e decisões privadas vinculadas a base, fonte, janela e ETag. Divergências na borda não duplicam lançamentos. A prévia discrimina vínculos, perdas, retiradas e impacto diário. Transferências e flags patrimoniais usam somente evidência da ocorrência. O fluxo de substituição continua por conjunto; somente associações incertas com risco de perda são destacadas para revisão. Testes sintéticos dirigidos; homologação privada continua pendente.
 
+### CF-AUD-REV017 — associações privadas Excel
+
+Complementa os requisitos de atualização candidata da REV016. Validação
+sintética cobre parcelas com e sem sufixo válido, identidade na virada de
+competência, multiplicidade, transferências antigas e novas, perdas
+patrimoniais explícitas, rateios com valores individuais e soma comprovada,
+ETag e reaproveitamento de decisões. Detalhes sem prova, campos patrimoniais
+desconhecidos e candidatos concorrentes permanecem sem associação automática.
+A homologação das estruturas de rateio e das associações com a captura privada
+continua pendente. A janela e a completude continuam vinculadas aos Excel,
+sem aplicação automática, consulta MCP ou sincronização.
+
 ### MCP direto — rede e descoberta OAuth (25/10/2026, America/Fortaleza)
 
 **Status: em andamento; leitura autenticada bloqueada.** Execução cloud na revisão 2, com observed_spec_revision 2 e observations_current true. Ambos os domínios constam na configuração retornada e em `/etc/codex/network-policy.json`. O status da política retorna unknown, portanto não comprova enforcement; os testes abaixo comprovam acesso aos destinos nesta execução, via proxy herdado e com verificação TLS habilitada.
