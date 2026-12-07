@@ -128,3 +128,15 @@ test('perda patrimonial sinalizada permanece fora do consumo e retirada recorren
  assert.ok(!('monthlySavings' in loss));assert.deepEqual(r.candidate.data.transactions.find(t=>t.id==='income-nov'),next);
  assert.deepEqual(C.preview(r.candidate,opts).candidate,r.candidate);
 });
+
+test('perda revisada de vínculo é distinguida de retirada sem similar e não autoriza associação aproximada',async()=>{
+ const {b,opts}=adjustedFixture(),unresolved=await C.previewReviewed(b,opts);
+ const decisions={schema:'candidate-excel-decisions-v1',binding:unresolved.evidenceBinding,associations:[],acceptLostLinks:['local-transfer']};
+ const r=await C.previewReviewed(b,{...opts,decisions});
+ assert.equal(r.passed,true);
+ const transfer=r.candidate.data.transactions.find(t=>t.kind==='Transferência');
+ assert.notEqual(transfer.id,'local-transfer');assert.equal(transfer.minhasFinancas,undefined);
+ assert.match(r.possibleDeletions.find(x=>x.id==='local-transfer').reason,/ID novo/);
+ assert.equal(r.linkTotals.find(x=>x.state==='perdido').count,1);
+ assert.deepEqual(C.preview(r.candidate,opts).candidate,r.candidate);
+});

@@ -102,3 +102,13 @@ test('situação desconhecida das transferências não presume pagamento durante
  const a=C.preview(base(),options({excel}));const b=C.preview(a.candidate,options({excel}));assert.ok(b.passed);const t=b.candidate.data.transactions.find(t=>t.kind==='Transferência');assert.equal(t.status,'Não informado');assert.equal(t.paymentDate,'');assert.equal(t.effectiveDateKnown,false);
 });
 test('Bloqueio do antigo fluxo: parcela numerada do Excel recebe ID remoto sem perder ID local ou gerar edição local falsa',()=>{const b=C.preview(base(),options({excel:sources()})).candidate,original=structuredClone(b);assert.throws(()=>C.preview(b,options({packet:packet()})),/OBSERVATION_CAPTURE_REQUIRED/);assert.deepEqual(b,original)});
+
+test('Original de domingo ou feriado permanece evidência e nunca supre Vencimento vigente vazio',()=>{
+ for(const original of ['2026-11-01','2026-11-02']){
+  const realShape={'Vencimento':'2026-11-03','Vencimento_Ori':original,'Efetivação':'2026-10-30','Situação':'Efetivada'};
+  const t=S.fromExcelBook(book([row(realShape)]),X,names[0]).transactions[0];
+  assert.equal(t.dueDate,'2026-11-03');assert.equal(t.paymentDate,'2026-10-30');
+  assert.equal(t.sourceFields.Vencimento_Ori,original);
+  assert.throws(()=>S.fromExcelBook(book([row({...realShape,Vencimento:''})]),X,names[0]),/Vencimento inválido/);
+ }
+});

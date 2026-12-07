@@ -25,7 +25,7 @@ function fromExcelBook(book,XLSX,name,control=null){
   const description=String(Core.pick(raw,'Descrição','Descricao')).trim();check(description,'Linha sem descrição no relatório.');
   const amount=money(Core.pick(raw,'Valor','Valor (R$)','Total'));
   check(Number.isSafeInteger(Math.round(amount*100)),'Valor excede a precisão monetária suportada.');
-  const due=Core.excelDate(Core.pick(raw,'Vencimento','Vencimento_Ori'));check(validDate(due),'Vencimento inválido; data efetiva não substitui vencimento.');
+  const due=Core.excelDate(Core.pick(raw,'Vencimento'));check(validDate(due),'Vencimento inválido; data efetiva não substitui vencimento.');
   const t=Core.transaction(raw,kind,index);t.description=description;t.dueDate=due;t.cashAmount=amount;t.amount=Math.abs(amount);
   for(const value of [t.postedDate,t.paymentDate])check(!value||validDate(value),'Data de lançamento ou efetivação inválida.');
   check(t.account&&t.account.trim(),'Conta de origem ausente.');

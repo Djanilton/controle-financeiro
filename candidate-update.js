@@ -17,7 +17,7 @@ const remoteTypes={Despesa:'expenses',Receita:'incomes','Transferência':'transf
 function recurrenceKey(t){
  const value=Core.normalize(t.recurrence);
  if(['fixa','fixa mensal'].includes(value)||t.kind!=='Despesa'&&value==='mensal')return 'fixa';
- if(['parcelada','parcelado','parcelamento'].includes(value))return 'parcelada';
+ if(['parcelada','parcelado','parcelamento','parcelada (mensal)'].includes(value))return 'parcelada';
  if(value==='avulsa'||value==='avulso')return 'avulsa';
  if(/^[fmnp]$/.test(value)){
   try{return Core.normalize(Observations.recurrence({recurrence:value.toUpperCase()},remoteTypes[t.kind]))}catch{return value}
