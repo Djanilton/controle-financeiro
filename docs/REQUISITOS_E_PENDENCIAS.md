@@ -629,6 +629,10 @@ Validação local da revisão direcionada: 310 testes Node aprovados; sete scrip
 |---|---|---|
 | CAND-05 | Fluxo por arquivo privado preparado e testado com dados sintéticos | A tela abre a instalação existente apenas por clique. A seleção do arquivo usa o comparador atual, sem modificar a base ativa. Consulta MCP direta e aplicação automática continuam bloqueadas. O fluxo integrado precisa de homologação em Windows com consentimento separado. |
 
+### CF-AUD-REV015 — Prévia mensal MCP isolada
+
+**CAND-06.** Protótipo offline validado sinteticamente verifica janela, filtros, paginação e detalhes definitivos. Preserva todas as ausências e não expõe aplicação. A decisão privada de retirada vincula a lista, captura, base, janela, perfil e ETag, sem efeito financeiro. Rateios com semântica individual não comprovada continuam bloqueados. Consulte `MCP_PREVIA_MENSAL.md` para critérios da futura homologação e autorização.
+
 ### Contrato oficial Minhas Finanças — comparação por observações (02/11/2026)
 
 **Implementado e validado sinteticamente, PR #8 / feat/atualizacao-candidata:** resposta oficial às 12 perguntas incorporada como evidência fornecida pelo usuário. O fornecedor confirmou que MCP não oferece snapshot estável, histórico confiável de exclusões ou contrato incremental. Portanto, substituição integral de períodos por MCP está bloqueada, mesmo com flags/páginas/totais coerentes. O fluxo Excel de substituição candidata permanece independente, com três fontes, controles independentes e proteções anteriores. Não se misturam fontes Excel/MCP numa operação.
