@@ -637,6 +637,18 @@ Validação local da revisão direcionada: 310 testes Node aprovados; sete scrip
 
 **CAND-06.** Validação dirigida aceita padrões conhecidos sem restrição, confere filtros, totais e cobertura de todas as páginas e soma valores observados. Competência ausente só é preenchida com detalhe inequívoco; permanece pendente nos demais casos. Protótipo offline, sem transportes, aplicação ou autorização de retirada. Homologação de outros layouts e dos rateios permanece pendente.
 
+### CF-AUD-REV017 — Cobertura monetária por tipo
+
+A prévia mensal aceita o formato de `data.monetaryCoverage` por despesas,
+receitas e transferências. Cada tipo precisa comprovar BRL/2, valor final e
+quantidade de ocorrências sem estimativas ou pendências. A prévia cruza a
+cobertura com `totals` e com as linhas e exige estabilidade entre as páginas.
+Os casos sintéticos cobrem tipos vazios, ausência de tipo, divergência de
+valor ou quantidade e páginas que mudam a cobertura. O formato plano segue
+validado pelas regras anteriores. A prévia não comprova snapshot e continua
+sem aplicação e sem substituição MCP.
+
+
 ### Contrato oficial Minhas Finanças — comparação por observações (02/11/2026)
 
 **Implementado e validado sinteticamente, PR #8 / feat/atualizacao-candidata:** resposta oficial às 12 perguntas incorporada como evidência fornecida pelo usuário. O fornecedor confirmou que MCP não oferece snapshot estável, histórico confiável de exclusões ou contrato incremental. Portanto, substituição integral de períodos por MCP está bloqueada, mesmo com flags/páginas/totais coerentes. O fluxo Excel de substituição candidata permanece independente, com três fontes, controles independentes e proteções anteriores. Não se misturam fontes Excel/MCP numa operação.

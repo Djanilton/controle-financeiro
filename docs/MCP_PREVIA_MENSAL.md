@@ -20,3 +20,15 @@ Os metadados podem repetir valores documentados da apresentação ou de filtros 
 Uma linha sem `occurrenceMonth` fica em diagnóstico até um detalhe conciliável comprovar a competência. A competência da janela é exibida separadamente como hipótese para consulta manual futura, nunca como identidade. A data genérica só é evidência observacional. Quando há candidatos distintos e um vencimento explícito não permite distingui-los, a ambiguidade permanece. As páginas brutas são conservadas na captura original; o comparador recebe uma normalização transitória. Nenhuma chamada MCP é feita por esse protótipo.
 
 Os layouts reconhecidos de `totals` e `monetaryCoverage` estão nos testes sintéticos. Outros envelopes e convenções de sinal precisam de inspeção privada antes de usar a prévia para cobertura. Rateios sem valor individual comprovado permanecem no relatório de revisão.
+
+### REV017 — cobertura monetária devolvida por tipo
+
+Quando `data.monetaryCoverage` contém `expenses`, `incomes` ou
+`transfers`, exige-se cobertura para os três tipos. Cada bloco deve
+declarar BRL na escala 2, cobertura completa, ausência de estimativas e de
+montantes pendentes e informar `finalMinor` e `confirmedCount`. Os valores
+e as contagens precisam coincidir com `totals` e com as ocorrências
+efetivamente lidas. Tipos vazios devem comprovar valor zero e contagem zero.
+A cobertura deve permanecer consistente em todas as páginas. O formato plano
+documentado continua aceito pelas regras anteriores. Essas verificações
+habilitam somente a prévia offline.

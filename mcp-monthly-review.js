@@ -26,13 +26,33 @@ function harmlessDefault(key,value){
 }
 const integer=v=>typeof v==='string'&&/^-?\d+$/.test(v)?BigInt(v):Number.isSafeInteger(v)?BigInt(v):null;
 const minorValue=v=>{const n=O.minor(v,2);return n===null||!Number.isSafeInteger(n)?null:BigInt(n)};
+function definitiveCoverage(coverage,currency,scale){
+ return coverage?.complete===true&&coverage.hasEstimates===false&&Array.isArray(coverage.pendingNative)&&
+  !coverage.pendingNative.length&&(coverage.baseCurrency??currency)==='BRL'&&(coverage.baseScale??scale)===2;
+}
+function typeCoverage(coverage,amount,declaredCount){
+ need(definitiveCoverage(coverage)&&Number.isSafeInteger(coverage.confirmedCount)&&coverage.confirmedCount>=0&&
+  ['estimatedCount','pendingCount'].every(field=>!own(coverage,field)||coverage[field]===0)&&
+  (!own(coverage,'estimatedMinor')||integer(coverage.estimatedMinor)===0n),'MONTHLY_MONETARY_COVERAGE_UNCONFIRMED');
+ const final=integer(coverage.finalMinor);
+ need(final!==null,'MONTHLY_MONETARY_COVERAGE_UNCONFIRMED');
+ need(final===amount&&(declaredCount===null||declaredCount===coverage.confirmedCount)&&
+  (coverage.confirmedCount>0||final===0n)&&
+  ['confirmedMinor','knownMinor','projectedMinor'].every(field=>!own(coverage,field)||integer(coverage[field])===final),
+  'MONTHLY_MONETARY_COVERAGE_CONTRADICTION');
+ return coverage.confirmedCount;
+}
 function pageTotals(body,d){
  const totals=d.totals??body.totals;
  need(totals&&typeof totals==='object'&&!Array.isArray(totals),'MONTHLY_TOTALS_MISSING');
  if(own(d,'totals')&&own(body,'totals')&&d!==body)need(same(d.totals,body.totals),'MONTHLY_TOTALS_CONTRADICTION');
  const coverage=d.monetaryCoverage??body.monetaryCoverage??body.metadata?.monetaryCoverage;
- need(coverage&&coverage.complete===true&&coverage.hasEstimates===false&&Array.isArray(coverage.pendingNative)&&!coverage.pendingNative.length&&(!own(coverage,'finalMinor')||integer(coverage.finalMinor)!==null)&&
-  (coverage.baseCurrency??d.currency??body.currency)==='BRL'&&(coverage.baseScale??d.scale??body.scale)===2,'MONTHLY_MONETARY_COVERAGE_UNCONFIRMED');
+ const perType=reportTypes.some(type=>own(coverage,type));
+ if(perType){
+  need(reportTypes.every(type=>own(coverage,type)),'MONTHLY_MONETARY_COVERAGE_MISSING_TYPE');
+  need(!['complete','hasEstimates','pendingNative','finalMinor'].some(field=>own(coverage,field)),'MONTHLY_MONETARY_COVERAGE_CONTRADICTION');
+ }else need(definitiveCoverage(coverage,d.currency??body.currency,d.scale??body.scale)&&
+  (!own(coverage,'finalMinor')||integer(coverage.finalMinor)!==null),'MONTHLY_MONETARY_COVERAGE_UNCONFIRMED');
  const amounts={};
  for(const type of reportTypes){
   const value=totals[type],aggregate=value&&typeof value==='object';
@@ -40,7 +60,8 @@ function pageTotals(body,d){
   need(number!==null,'MONTHLY_TOTALS_VALUE_UNCONFIRMED');
   if(aggregate&&own(value,'count'))need(Number.isSafeInteger(value.count)&&value.count>=0,'MONTHLY_TOTALS_VALUE_UNCONFIRMED');
   if(aggregate&&own(value,'total'))need(minorValue(value.total)===number,'MONTHLY_TOTALS_CONTRADICTION');
-  amounts[type]={minor:String(number),count:aggregate?value.count??null:null};
+  const count=aggregate?value.count??null:null;
+  amounts[type]={minor:String(number),count:perType?typeCoverage(coverage[type],number,count):count};
  }
  return {amounts,totals,coverage};
 }

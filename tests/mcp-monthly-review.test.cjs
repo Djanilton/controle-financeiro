@@ -134,3 +134,47 @@ test('rateio sem prova individual não soma o pai novamente nem libera a candida
  assert.ok(r.findings.some(f=>f.code==='SPLIT_MAPPING_REQUIRES_REVIEW'));
  assert.deepEqual(r.candidate,b);assert.equal(r.applyAllowed,false);
 });
+
+function typedCoverage(){
+ const p=capture();
+ const value=(n,count)=>({complete:true,hasEstimates:false,pendingNative:[],baseCurrency:'BRL',baseScale:2,
+  confirmedMinor:n,estimatedMinor:'0',confirmedCount:count,estimatedCount:0,pendingCount:0,knownMinor:n,projectedMinor:n,finalMinor:n});
+ for(const page of p.queries[0].pages){
+  page.payload.structuredContent.data.monetaryCoverage={expenses:value('60000',6),incomes:value('0',0),transfers:value('0',0)};
+ }
+ return p;
+}
+test('cobertura por tipo confirma valores, quantidades e tipos vazios sem autorizar substituição',()=>{
+ const p=typedCoverage(),r=run(p),flat=run();
+ assert.deepEqual(r.candidate,flat.candidate);assert.deepEqual(r.findings,[]);
+ assert.deepEqual(r.reportTotals.amounts,{expenses:{minor:'60000',count:6},incomes:{minor:'0',count:0},transfers:{minor:'0',count:0}});
+ for(const field of ['snapshot','complete','replacementAllowed','applyAllowed'])assert.equal(r[field],false);
+});
+test('cobertura por tipo ausente, incompleta, contraditória ou alterada entre páginas bloqueia a prévia',()=>{
+ for(const [mutate,error] of [
+  [c=>delete c.transfers,/COVERAGE_MISSING_TYPE/],
+  [c=>delete c.incomes.finalMinor,/COVERAGE_UNCONFIRMED/],
+  [c=>c.transfers.confirmedMinor='1',/COVERAGE_CONTRADICTION/],
+  [c=>c.expenses.finalMinor='60001',/COVERAGE_CONTRADICTION/],
+  [c=>c.expenses.confirmedCount=5,/COVERAGE_CONTRADICTION/],
+  [c=>c.expenses.estimatedMinor='1',/COVERAGE_UNCONFIRMED/],
+  [c=>c.incomes.pendingCount=1,/COVERAGE_UNCONFIRMED/],
+  [c=>c.incomes.pendingNative=[{}],/COVERAGE_UNCONFIRMED/],
+  [c=>c.incomes.complete=false,/COVERAGE_UNCONFIRMED/],
+  [c=>c.expenses.hasEstimates=true,/COVERAGE_UNCONFIRMED/],
+  [c=>c.transfers.baseCurrency='USD',/COVERAGE_UNCONFIRMED/],
+  [c=>c.transfers.baseScale=3,/COVERAGE_UNCONFIRMED/],
+  [c=>c.incomes.confirmedCount=1,/TOTALS_CHANGED/]
+ ]){
+  const p=typedCoverage();mutate(p.queries[0].pages[3].payload.structuredContent.data.monetaryCoverage);
+  assert.throws(()=>run(p),error);
+ }
+});
+test('contagens na cobertura por tipo são verificadas mesmo quando totals traz escalar',()=>{
+ const p=typedCoverage();
+ for(const page of p.queries[0].pages)page.payload.structuredContent.data.monetaryCoverage.incomes.confirmedCount=1;
+ assert.throws(()=>run(p),/AGGREGATE_MISMATCH/);
+ const revised=typedCoverage();
+ for(const page of revised.queries[0].pages)page.payload.structuredContent.data.items[0].monetaryProjection.equivalentMinor='9999';
+ assert.throws(()=>run(revised),/AGGREGATE_MISMATCH/);
+});
