@@ -1,7 +1,7 @@
 /* Explicit, local-only application of an Excel candidate produced in this tab. */
 'use strict';
 const CANDIDATE_LOCAL_JOURNAL='candidate-local-journal',CANDIDATE_MANUAL_KEY='controle-financeiro-lancamentos-v1',CANDIDATE_DATA_KEYS=['transactions','transactionImports','candidateUpdate'];
-let candidateLocalProof=null,candidateLocalApplying=false;
+let candidateLocalProof=null,candidateLocalApplying=false,candidateLocalPreparing=false;
 
 function candidateApplicationData(current,preview){
  const prior=preview?.undo,proposed=preview?.candidate;
@@ -34,7 +34,7 @@ function assertCandidateLocalAvailable(){
   globalThis.InvoiceReviewIntegrated?.active||appConflictReview)throw Error('Conclua a operação ou revisão em andamento.');
 }
 async function applyCandidateLocal(undo=false){
- if(candidateLocalApplying||candidateBusy||document.body.inert)return;
+ if(candidateLocalApplying||candidateBusy||candidateLocalPreparing||document.body.inert)return;
  if(!navigator.locks)throw Error('Este navegador não permite a revisão exclusiva.');
  candidateLocalApplying=true;document.body.inert=true;
  try{
@@ -93,16 +93,18 @@ async function exportCandidateLocalBackup(){
 let candidateLocalStatus='';
 const buildCandidateBeforeLocal=buildCandidateUpdate;
 buildCandidateUpdate=async function(){
- if(candidateBusy||candidateLocalApplying)return;
- candidateLocalProof=null;
+ if(candidateBusy||candidateLocalApplying||candidateLocalPreparing)return;
+ candidateLocalProof=null;candidatePreview=null;candidateLocalPreparing=true;
  pauseAppWrites();
- const stored=JSON.stringify(await dbGet('main')??null),manualRaw=localStorage.getItem(CANDIDATE_MANUAL_KEY);
- await buildCandidateBeforeLocal();
- const p=candidatePreview;
- if(p?.passed&&!p.mode&&p.operations?.length===1&&p.operations[0].source==='excel'){
-  candidateLocalProof={preview:p,version:candidateSourceVersion,signature:candidateSourceSignature,etag:p.baseEtag||'',stored,manualRaw,syncRaw:localStorage.getItem(APP_SYNC_KEY)};
-  render();
- }
+ try{
+  const stored=JSON.stringify(await dbGet('main')??null),manualRaw=localStorage.getItem(CANDIDATE_MANUAL_KEY);
+  await buildCandidateBeforeLocal();
+  const p=candidatePreview;
+  if(p?.passed&&!p.mode&&p.operations?.length===1&&p.operations[0].source==='excel'){
+   candidateLocalProof={preview:p,version:candidateSourceVersion,signature:candidateSourceSignature,etag:p.baseEtag||'',stored,manualRaw,syncRaw:localStorage.getItem(APP_SYNC_KEY)};
+   render();
+  }
+ }finally{candidateLocalPreparing=false}
 };
 const candidateLocalPreviousView=importSettingsView;
 importSettingsView=function(){
