@@ -285,7 +285,7 @@ Somente correspondências inequívocas enriquecem as linhas Excel. O sufixo
 numeração no campo próprio. A descrição visível e os dados originais são
 preservados. O vencimento informado no Excel determina a janela. O vencimento
 original documentado pode servir de evidência do vínculo, sem alterar essa
-janela. Um rateio exige IDs distintos, valor BRL definitivo individual,
+janela. Proximidade entre datas é apenas uma sugestão de revisão. Um rateio exige IDs distintos, valor BRL definitivo individual,
 correspondência única de todas as partes no Excel e soma igual ao valor do
 pai. O pai não é incluído novamente. Valores individuais com formato
 desconhecido ficam para revisão. A captura não comprova cobertura da fonte.

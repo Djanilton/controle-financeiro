@@ -103,8 +103,10 @@ function reviewedAssociation(decision,old,row,profile,observed=null){
  const parts=observed?.parts??allocations(t),part=parts?.find(x=>x.id===decision.splitId),split=part?.id??t.splitId??null;
  if(parts&&!part||!parts&&decision.splitId!=null&&decision.splitId!==split)throw Error('Rateio individual não confirmado.');
  const linked=detailKey(profile,detail,split),oldKey=old&&remote(old),expectedInstallment=installmentKey(row.installments);
+ const priorDue=old?.candidateImport?.dueEvidence;
  const allowedDue=due===row.dueDate||due===excelOriginalDue(row)||!!oldKey&&
-  (due===old.dueDate||due===old.candidateImport?.dueEvidence?.mcp&&row.dueDate===old.candidateImport.dueEvidence.excel);
+  (due===priorDue?.mcp&&row.dueDate===priorDue.excel||
+   !decision.batch&&due===old.dueDate&&nearDates(row.dueDate,due));
  if(remoteTypes[row.kind]!==Observations.normalizeType(detail.type)||old&&old.kind!==row.kind||
     !allowedDue||oldKey&&oldKey!==linked||!oldKey&&old?.minhasFinancas||
     (t.originId!=null&&!opaque(t.originId)||old?.minhasFinancas?.originId&&old.minhasFinancas.originId!==t.originId))
@@ -125,7 +127,7 @@ function reviewedAssociation(decision,old,row,profile,observed=null){
     row.card&&!entity(t.card?.id,m.cardId,links.card,old?.card,row.card)||
     !row.card&&t.card?.id)throw Error('Conta ou cartão da associação MCP não confirmado.');
  if(['includedInTotals','monthlySavings','consideredInStatistics'].some(field=>Object.hasOwn(t,field)&&
-   (typeof t[field]!=='boolean'||old&&Object.hasOwn(old,field)&&old[field]!==t[field])))throw Error('Tratamento patrimonial do detalhe conflita com os campos locais.');
+   (t[field]!=null&&(typeof t[field]!=='boolean'||old&&old[field]!=null&&old[field]!==t[field]))))throw Error('Tratamento patrimonial do detalhe conflita com os campos locais.');
  if(transfer){
   const payment=Observations.calendarDue(t.effectiveDate);
   if(t.completed!=null&&typeof t.completed!=='boolean'||t.effectiveDate!=null&&!payment||
