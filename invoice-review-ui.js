@@ -12,7 +12,32 @@ function invoiceTrackingMarkup(){if(!invoiceCurrentTracking())return;const r=Inv
 }
 const invoiceResultsBeforeTracking=invoiceResult;invoiceResult=function(){const report=invoiceWorkspace.report;if(!report)return '';const original=report.results,ordered=InvoiceReviewHistory.sortRows(original);try{report.results=ordered.map(x=>({...x.row,_reviewIndex:x.index}));return invoiceResultsBeforeTracking()}finally{report.results=original}};
 const invoiceViewBeforeTracking=invoiceView;invoiceView=function(){return invoiceViewBeforeTracking()+invoiceHistoryPanel()};
-const invoiceAttachBeforeTracking=invoiceAttach;invoiceAttach=function(){invoiceAttachBeforeTracking();invoiceTrackingMarkup();
+function invoiceCaptureKindReview(){
+ const application=invoiceWorkspace.application,bank=invoiceWorkspace.bank,report=invoiceWorkspace.report,result=$('invoiceResult');
+ if(!result||!report||!bank||!application?.evidence?.length)return;
+ const rows=application.rows.map((row,index)=>({row,index})).filter(({row})=>!row.kind||row.kind==='unknown');
+ if(!rows.length)return;
+ const kinds={purchase:'Compra',refund:'Estorno',credit:'Crédito',fee:'Tarifa',interest:'Juros',iof:'IOF',adjustment:'Ajuste',payment:'Pagamento/adiantamento da fatura'};
+ const panel=document.createElement('details');
+ panel.id='invoiceReviewKinds';panel.innerHTML='<summary>Revisar natureza de '+rows.length+' movimentos</summary><p>Selecione a natureza com evidência da fatura. Valores e sinal não definem a natureza. São exibidos até 200 movimentos por revisão.</p>'+
+  rows.slice(0,200).map(({row,index})=>'<label>'+esc([row.purchaseDate,row.description,invoiceAmount(row.amountMinor),row.invoiceAdvance===true?'Adiantamento indicado pelo MF':''].filter(Boolean).join(' · '))+
+   '<select data-invoice-review-kind="'+index+'"><option value="">Manter em revisão</option>'+Object.entries(kinds).map(([key,value])=>'<option value="'+key+'">'+value+'</option>').join('')+'</select></label>').join('')+
+  '<button id="saveInvoiceKinds" class="secondary" type="button">Confirmar naturezas selecionadas</button>';
+ result.append(panel);
+ $('saveInvoiceKinds').addEventListener('click',async()=>{
+  if(invoiceWorkspace.busy||invoiceHistorySaving||invoiceWorkspace.report!==report)return;
+  invoiceWorkspace.busy=true;
+  try{
+   const decisions=[...panel.querySelectorAll('select')].filter(el=>el.value).map(el=>({index:Number(el.dataset.invoiceReviewKind),kind:el.value}));
+   const proposed=CardInvoice.reviewCaptureKinds(application,decisions);
+   const options=JSON.parse(invoiceWorkspace.form.options||'{}');
+   await saveInvoiceRevision(CardInvoiceExtras.recurring(CardInvoice.reconcile(bank,proposed),options.recurringAliases||[]));
+   invoiceWorkspace.application=proposed;invoiceHistoryError='';
+  }catch(error){invoiceHistoryError='Naturezas não salvas. Confira as seleções, o sinal e a referência documental.'}
+  finally{invoiceWorkspace.busy=false;render()}
+ });
+}
+const invoiceAttachBeforeTracking=invoiceAttach;invoiceAttach=function(){invoiceAttachBeforeTracking();invoiceTrackingMarkup();invoiceCaptureKindReview();
  $('invoiceDemo')?.addEventListener('click',()=>{if(!invoiceWorkspace.busy&&!invoiceHistorySaving)saveInvoiceRevision().then(()=>render()).catch(()=>{invoiceHistoryError='Falha ao salvar a revisão; marcações não persistidas.';render()})});
  $('invoiceLoadRevision')?.addEventListener('click',()=>{if(invoiceWorkspace.busy||invoiceHistorySaving)return;const r=invoiceRevisions().find(r=>r.id===$('invoiceHistorySelect').value);if(!r)return;invoiceActiveRevision=r;Object.assign(invoiceWorkspace,{bank:r.report.sources.bank,application:r.report.sources.application,report:r.report,form:{cardId:r.report.cardId,month:r.report.invoiceMonth,currency:r.report.currency},message:'Revisão privada reaberta. Nenhuma consulta executada.'});render()});
  document.querySelectorAll('[data-invoice-mark]').forEach(el=>el.addEventListener('change',async()=>{const checked=el.checked;el.disabled=true;try{const event=InvoiceReviewHistory.mark(invoiceActiveRevision,Number(el.dataset.invoiceMark),checked,new Date().toISOString(),crypto.randomUUID());await InvoiceReviewStore.append(event);invoiceHistoryRecords.push(event);invoiceActiveRevision=InvoiceReviewHistory.project(invoiceActiveRevision,[event]);invoiceWorkspace.report=invoiceActiveRevision.report;invoiceHistoryError=''}catch{invoiceHistoryError='Marcação não salva. Histórico anterior preservado.'}render()}));
