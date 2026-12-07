@@ -1009,3 +1009,11 @@ Branch `fix/cf-aud-rev005`, baseada na main auditada `efb79d6`. Os IDs das revis
 |---|---|---|
 | FIN-04 / CF-AUD-REV010 | Política de referência local preparada e testada com dados sintéticos | Uma decisão preserva a cópia local integral, salvo exceções explícitas. Registros exclusivos da nuvem omitidos são contados como possíveis perdas na futura gravação. Ambiguidades continuam bloqueadas. A aplicação exige plano, confirmação, ETag, backup e diário. |
 | FIN-04 / CF-AUD-REV010 | Arquivo privado de decisões vinculado à revisão | Exporta e reabre seleções pontuais de diferenças já observadas, vinculadas aos hashes das duas cópias e ao ETag. Valida e carrega somente para revisão. Alterações arbitrárias sem evidência nas cópias e uma base JSON externa não são aceitas pelo mecanismo. Homologação real depende de aprovação específica. |
+
+## CF-AUD-REV015 — Aplicação local controlada
+
+**FIN-04 / CAND-05 / CAND-07.** Uma prévia Excel nova e válida pode ser aplicada somente neste dispositivo, com confirmação, verificação da assinatura, versão local do ETag, estado persistido e Web Lock. Backup, diário e base são escritos na mesma transação IndexedDB. O desfazer exige que a base ainda corresponda à aplicação. A sincronização fica bloqueada e requer revisão separada; o ETag é o conhecido localmente, sem consulta Graph nesta operação. Arquivo de revisão reaberto, captura MCP e candidata conflituosa seguem somente para conferência. Chromium sintético confirmou aplicação, reversão, rejeição de ETag alterado e ausência de escrita Graph. Deltas avulsos externos ainda precisam de contrato próprio de evidência por ocorrência; o fluxo não aceita JSON externo como base operacional. Homologação com fontes privadas pendente.
+
+### CF-AUD-REV016 — Regressão da aplicação local
+
+**FIN-04 / CAND-05.** A regressão com vínculo sintético verifica que uma falha IndexedDB não persiste base nem diário parcialmente e que a restauração segue disponível após recarregar. Para uma conciliação apenas aberta em memória, recarregue a aba e gere a prévia novamente. O bloqueio persistido de sincronização continua ativo. Se houver diário de conciliação interrompida, use sua recuperação antes de aplicar. O ETag guardado localmente não comprova a versão atual do OneDrive. A sincronização futura exige reconferência remota e autorização própria.
