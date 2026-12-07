@@ -87,3 +87,26 @@ test('captura de fatura valida critérios internos e converte somente o amount c
  c.pages[0].response.structuredContent.data=p.data;
  assert.throws(()=>C.fromCapture(c),/CAPTURE_WRAPPER_UNSUPPORTED/);
 });
+
+test('layout de fatura conserva data de compra e adiantamento; natureza exige decisão e pagamento fica fora da soma',()=>{
+ const c=captured(),payload=c.pages[0].response.structuredContent.data;
+ payload.items=[
+  {id:'x',description:'Compra fictícia',date:'2026-11-05',dueDate:'2026-11-10',amount:13.36,installmentNumber:1,installmentsCount:1,invoiceAdvance:false},
+  {id:'y',description:'Movimento fictício',date:'2026-11-08',amount:-4,invoiceAdvance:true}
+ ];
+ payload.pagination.totalCount=2;
+ const original=C.fromCapture(c),bank={...one().bank,cardId:'x',rows:[{id:'bank',description:'Compra fictícia',purchaseDate:'2026-11-05',amountMinor:1336,kind:'purchase',cardId:'x',invoiceMonth:'2026-11',installmentNumber:1,installmentsCount:1}]};
+ assert.equal(original.rows[0].purchaseDate,'2026-11-05');
+ assert.equal(original.rows[0].dueDate,'2026-11-10');
+ assert.equal(original.rows[1].invoiceAdvance,true);
+ assert.equal(C.reconcile(bank,original).appMovementsMinor,null);
+ assert.throws(()=>C.reviewCaptureKinds(original,[{index:1,kind:'purchase'}]),/SIGN/);
+ const reviewed=C.reviewCaptureKinds(original,[{index:0,kind:'purchase'},{index:1,kind:'payment'}]);
+ const result=C.reconcile(bank,reviewed);
+ assert.equal(result.counts.PROBABLE_MATCH,1);
+ assert.equal(result.counts.PAYMENT_EXCLUDED,1);
+ assert.equal(result.appMovementsMinor,1336);
+ assert.equal(result.sources.application.complete,false);
+ assert.deepEqual(reviewed.evidence,original.evidence);
+ assert.throws(()=>C.reviewCaptureKinds(reviewed,[{index:0,kind:'adjustment'}]),/CONFLICT/);
+});

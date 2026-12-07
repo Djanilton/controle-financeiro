@@ -795,6 +795,10 @@ Conciliação permanece abaixo de Despesas. Filtros de cartão, mês da fatura, 
 | Matriz de consolidação, item 14 | Validação sintética da releitura | A captura no layout conhecido verifica o perfil e os critérios do envelope, converte o `amount` de BRL/escala 2 para centavos e confere a projeção individual quando presente. Natureza sem evidência fica desconhecida. A revisão conserva a fatura, o histórico e o isolamento da base. |
 | Matriz de consolidação, item 14 | Transporte local histórico validado / ligação ao aplicativo pendente | O pacote privado 2026.11.07.1 foi recuperado do OneDrive e possui manifesto válido com 123 arquivos. Ele produz observações de transações. A emissão autenticada de capturas de fatura pelo mesmo componente ainda é um delta. O contrato MFS-22425 permanece vigente. |
 
+### CF-AUD-REV015 — Capturas de faturas
+
+**Matriz de consolidação, item 14.** O layout conhecido conserva a data da compra/ocorrência separada do vencimento, parcelas e indicação de adiantamento. A natureza indeterminada fica em revisão. O usuário pode confirmar várias ocorrências por ação e salvar uma revisão privada preservando fatura, histórico e captura. Pagamentos comprovados ficam fora do total de compras. A captura do emissor privado local foi conferida no consumidor com duas páginas sintéticas. Distribuição privada assinada e homologação real ainda exigem aprovação.
+
 ### Faturas cartão — estilo uniforme e entrada pelo OneDrive (07/11/2026)
 
 **Implementado e validado sinteticamente:** o botão Faturas cartão compartilha a regra CSS dos botões Contracheques/Alocação (incluindo hover, foco e desabilitado), sem receber `data-report-group` e sem integrar Importar todos. Seu clique abre Conciliação e inicia apenas listagem dos metadados da pasta privada configurada, via `chooseInvoiceOneDrive` e Graph existentes. Nenhum caminho pessoal novo foi codificado. Seleção local recolhida como alternativa secundária; demais ajustes de INSS, filtros, motivos e histórico preservados.

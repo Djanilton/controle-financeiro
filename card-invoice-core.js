@@ -122,7 +122,7 @@ function ofx(input,options){
  return {id:tag(t,'FITID'),description:tag(t,'NAME')||tag(t,'MEMO'),processingDate:posting||raw,amountMinor:signed===null?tag(t,'TRNAMT'):signed,kind,cardId:options.cardId,invoiceMonth:options.invoiceMonth,sourceFields:{TRNTYPE:type,DTPOSTED:raw,TRNAMT:tag(t,'TRNAMT'),FITID:tag(t,'FITID'),MEMO:tag(t,'MEMO')}}});
  return {schema:SCHEMA,side:'bank',cardId:options.cardId,invoiceMonth:options.invoiceMonth,currency:options.currency,scale:2,amountSemantics:'signed-invoice-minor',control:options.control??null,declaredPayableMinor:options.declaredPayableMinor??null,closingDate:options.closingDate??null,invoiceDueDate:options.invoiceDueDate??null,rows};
 }
-const invoiceCaptureLayout={reviewed:true,itemsPath:'data.items',paginationPath:'data.pagination',amountSemantics:'signed-invoice-minor',fields:{id:'id',description:'description',dueDate:'dueDate'}};
+const invoiceCaptureLayout={reviewed:true,itemsPath:'data.items',paginationPath:'data.pagination',amountSemantics:'signed-invoice-minor',fields:{id:'id',description:'description',purchaseDate:'date',dueDate:'dueDate',invoiceAdvance:'invoiceAdvance'}};
 function captureAmount(item,mapped,capture){
  if(!own(item,'amount')&&!own(item,'monetaryProjection'))return mapped;
  if(capture.currency!=='BRL'||capture.scale!==2)throw Error('CAPTURE_MONEY_SCOPE_UNCONFIRMED');
@@ -172,6 +172,19 @@ function fromCapture(capture,mapping=invoiceCaptureLayout){
  }
  return {schema:SCHEMA,side:'minhas-financas',profileId:capture.profileId,remoteCardId:capture.remoteCardId,cardId:capture.cardId,invoiceMonth:capture.invoiceMonth,currency:capture.currency,scale:capture.scale,amountSemantics:mapping.amountSemantics,rows,evidence,paginationObservedEnd:finished,complete:false,snapshot:false};
 }
+function reviewCaptureKinds(packet,decisions){
+ if(packet?.schema!==SCHEMA||packet.side!=='minhas-financas'||!packet.evidence?.length||
+  !Array.isArray(decisions)||!decisions.length||new Set(decisions.map(x=>x.index)).size!==decisions.length)throw Error('KIND_REVIEW_REQUIRED');
+ const result=copy(packet);
+ for(const {index,kind} of decisions){
+  const row=Number.isInteger(index)&&result.rows[index];
+  if(!row||row.kind&&row.kind!=='unknown'||kind==='unknown'||!KINDS.includes(kind))throw Error('KIND_REVIEW_CONFLICT');
+  const checked=normalizedRow({...row,kind},index,'minhas-financas');
+  if(checked.issues.includes('SIGN_CONTRADICTORY'))throw Error('KIND_SIGN_CONTRADICTORY');
+  row.kind=kind;row.kindEvidence='confirmed-in-private-review';
+ }
+ return result;
+}
 function installmentEvidence(packet){
  noSecrets(packet);
  if(packet?.tool!=='get_installment_series'||!text(packet.request?.transactionId)||!text(packet.request?.profileId)||!['despesa','receita','transferencia'].includes(packet.request.type)||!month(packet.request.month)||!Array.isArray(packet.recorded))throw Error('SERIES_EVIDENCE_INVALID');
@@ -187,6 +200,6 @@ function demo(){
  const make=(side,rows)=>({schema:SCHEMA,side,profileId:side==='minhas-financas'?'perfil-demo':undefined,cardId:'cartao-demo',invoiceMonth:'2026-11',currency:'BRL',scale:2,amountSemantics:'signed-invoice-minor',sharedIdentityReviewed:true,rows,control:{independent:true,count:rows.length,totalMinor:rows.reduce((n,r)=>n+r.amountMinor,0)}});
  return {bank:make('bank',bankRows),application:make('minhas-financas',appRows)};
 }
-const api={SCHEMA,CONTRACTS,date,month,minor,source,reconcile,fromTable,csv,ofx,fromCapture,installmentEvidence,demo};
+const api={SCHEMA,CONTRACTS,date,month,minor,source,reconcile,fromTable,csv,ofx,fromCapture,reviewCaptureKinds,installmentEvidence,demo};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.CardInvoice=api;
 })(globalThis);
