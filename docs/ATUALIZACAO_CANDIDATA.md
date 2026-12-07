@@ -260,3 +260,33 @@ Resíduos exclusivamente binários de poucas ULP, com limite absoluto, não inva
 `expectedCount`/`expectedTotalMinor` e `independentControl` continuam obrigatórios e se referem às **linhas do arquivo completo**, mesmo ao selecionar apenas um mês. `windowControl` opcional comprova separadamente `from`, `to`, `expectedCount` e `expectedTotalMinor` das linhas com vencimento nessa janela. Controle da janela não substitui o controle do arquivo nem prova cobertura sozinho. A interface identifica os controles como arquivo completo; a prévia identifica a janela selecionada. Bloqueio de conciliação e ausência de aplicação automática preservados.
 
 Multicategorias sem identidade/semântica individuais comprovadas não são consolidadas por aproximação: `SPLIT_MAPPING_REQUIRES_REVIEW`, evidência preservada, nenhuma proposta por inferência. Não confundir quantidade de linhas por categoria com quantidade comprovada de ocorrências financeiras.
+
+### REV016 — decisões privadas de associação Excel
+
+O relatório da prévia exporta `evidenceBinding` com SHA-256 da base e das fontes, perfil, janela de vencimento, opção de gestão da Planilha e ETag conhecido. O hash das fontes inclui os bytes dos três relatórios quando lidos na interface. As sugestões exportam `sourceRef` com arquivo e índice zero-based das linhas de dados, após o cabeçalho. A prévia continua sendo uma renovação do conjunto por vencimento.
+
+Para reaproveitar metadados de uma associação revisada, selecione um JSON privado `candidate-excel-decisions-v1` em **Associações privadas da carga Excel** e confirme a revisão. O envelope contém `binding` (cópia exata de `evidenceBinding`), `associations` (lista com `oldId`, `sourceRef`, `detail` de get_transaction_details e vínculos opcionais `links.account`, `links.destination`, `links.card`, cada qual com `remoteId` e `localName`) e `acceptLostLinks` (IDs anteriores cuja perda de metadados foi revisada explicitamente). Uma mesma ocorrência ou linha não pode ser selecionada duas vezes. O detalhe deve comprovar perfil, tipo, ID, competência, vencimento e valor individual. O mecanismo não muda a natureza de uma projeção local nem atribui um rateio sem evidência individual. Nenhuma consulta é feita ao ler o arquivo.
+
+Datas diferentes permanecem como evidências separadas. Uma possível ocorrência que cruza a janela bloqueia a prévia até que os dois vencimentos sejam revistos. O corte histórico permanece. O relatório inclui contagens e totais de vínculo por tipo e competência, linhas candidatas, retiradas e impacto por dia de vencimento e efetivação. A autorização de perda de metadados vale somente para o conjunto exato revisado.
+
+### REV017 — reaproveitamento em lote de detalhes MCP
+
+Em **Associações privadas da carga Excel**, selecione uma captura
+`minhas-financas-observations-v1` já salva e autorize seu uso na prévia. A
+seleção é local. O lote aproveita apenas detalhes com identidade, vencimento,
+valor definitivo e vínculos verificáveis. Contas, contrapartidas e cartões
+usam vínculos existentes sem conflito ou confirmação explícita pelo ID. O
+resumo distingue as linhas com prova dos detalhes não resolvidos. As decisões
+podem ser exportadas em arquivo privado e reutilizadas somente com os mesmos
+hashes, perfil, intervalo e ETag. O lote não aceita perdas de vínculo.
+
+Somente correspondências inequívocas enriquecem as linhas Excel. O sufixo
+`n/total` sai apenas da chave de comparação de parcela declarada com a mesma
+numeração no campo próprio. A descrição visível e os dados originais são
+preservados. O vencimento informado no Excel determina a janela. O vencimento
+original documentado pode servir de evidência do vínculo, sem alterar essa
+janela. Proximidade entre datas é apenas uma sugestão de revisão. Um rateio exige IDs distintos, valor BRL definitivo individual,
+correspondência única de todas as partes no Excel e soma igual ao valor do
+pai. O pai não é incluído novamente. Valores individuais com formato
+desconhecido ficam para revisão. A captura não comprova cobertura da fonte.
+A substituição continua dependente dos três Excel e dos controles independentes.
