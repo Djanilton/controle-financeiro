@@ -12,3 +12,11 @@ Páginas coerentes e totais mensais coincidentes são evidência de conferência
 4. Em uma futura aplicação, reaproveitar backup, diário, ETag e Web Lock da aplicação local. A aprovação do impacto de uma retirada não afirma cancelamento no fornecedor. Exigir autorização para transporte, ativação ou agendamento.
 
 Não houve consulta real nesta rodada. Os testes usam seis páginas sintéticas, identidades recorrentes, paginação truncada ou duplicada, troca de filtros, datas contraditórias, valores estimados, rateios inconclusivos, estado local protegido e decisão de retirada sem efeito financeiro.
+
+## CF-AUD-REV016 — Campos efetivos e linhas compactas
+
+Os metadados podem repetir valores documentados da apresentação ou de filtros vazios. A validação admite somente a lista explícita de padrões reconhecidos, com a mesma configuração entre páginas. Qualquer filtro novo, restritivo ou contraditório bloqueia. Os totais globais e a cobertura monetária BRL/2 precisam constar de todas as páginas. A soma dos valores equivalentes confirmados por tipo precisa reproduzir os totais sem contabilizar o pai de novo. Cobertura incompleta, estimativas e valores desconhecidos seguem bloqueados.
+
+Uma linha sem `occurrenceMonth` fica em diagnóstico até um detalhe conciliável comprovar a competência. A competência da janela é exibida separadamente como hipótese para consulta manual futura, nunca como identidade. A data genérica só é evidência observacional. Quando há candidatos distintos e um vencimento explícito não permite distingui-los, a ambiguidade permanece. As páginas brutas são conservadas na captura original; o comparador recebe uma normalização transitória. Nenhuma chamada MCP é feita por esse protótipo.
+
+Os layouts reconhecidos de `totals` e `monetaryCoverage` estão nos testes sintéticos. Outros envelopes e convenções de sinal precisam de inspeção privada antes de usar a prévia para cobertura. Rateios sem valor individual comprovado permanecem no relatório de revisão.

@@ -16,10 +16,10 @@ function capture(){
   t.dueDate=['2026-10-04','2026-10-05','2026-10-12','2026-10-13','2026-10-23','2026-10-31'][i];
   d.monetaryCoverage.kind='detail.transaction';
   details.push(e);
-  const req={...q,offset:i},item={id:t.id,type:'expense',occurrenceMonth:d.month,description:'Synthetic '+i,dueDate:t.dueDate};
+  const req={...q,offset:i},item={id:t.id,type:'expenses',occurrenceMonth:d.month,description:'Synthetic '+i,dueDate:t.dueDate,monetaryProjection:{...t.monetaryProjection}};
   const pagination={offset:i,limit:1,totalCount:6,hasMore:i<5,nextOffset:i<5?i+1:null};
   const {offset,limit,...filters}=req;
-  pages.push({request:req,payload:{structuredContent:{metadata:{profileId:p.profileId},data:{items:[item],pagination,filters}}}});
+  pages.push({request:req,payload:{structuredContent:{metadata:{profileId:p.profileId},data:{items:[item],pagination,filters:{...filters,search:'',tagLogic:'OR',onlyCreatedMonth:true,distributeInstallments:false,groupBy:'none',orderBy:'dateDesc',groupLimit:100,groupOffset:0},totals:{expenses:{count:6,total:600},incomes:0,transfers:0},monetaryCoverage:{complete:true,hasEstimates:false,pendingNative:[],baseCurrency:'BRL',baseScale:2}}}}});
  }
  return {schema:O.SCHEMA,profileId:p.profileId,queries:[{tool:'run_report',request:q,pages}],details};
 }
@@ -81,4 +81,56 @@ test('decisão explícita vincula ausências exatas à captura, cópia, janela, 
  b.data.transactions[0].manualOverride=true;
  await assert.rejects(M.prepareRetirementReview(b,p,opts,args),/NOT_ELIGIBLE/);
  assert.equal(b.data.transactions[0].id,'for-review');
+});
+
+test('linha compacta sem mês gera evidência pendente e só aceita o mês confirmado pelo detalhe',()=>{
+ const p=capture(),b=base(),item=p.queries[0].pages[1].payload.structuredContent.data.items[0];
+ delete item.occurrenceMonth;item.date=item.dueDate;
+ const r=run(p,b);
+ assert.equal(r.receivedCount,6);assert.deepEqual(r.findings,[]);
+ const restored=r.candidate.data.transactions.find(t=>t.minhasFinancas.occurrenceMonth==='2026-09');
+ assert.ok(restored);assert.equal(restored.dueDate,'2026-10-05');assert.ok(!Object.hasOwn(item,'occurrenceMonth'));
+ p.details.splice(1,1);
+ const pending=run(p,b);assert.deepEqual(pending.candidate,b);
+ assert.equal(pending.pendingDetails[0].hypothesisMonth,'2026-10');
+ assert.equal(pending.pendingDetails[0].reason,'MONTHLY_DETAIL_MONTH_REQUIRED');
+});
+test('mês de detalhe ambíguo não pode ser decidido pela data genérica da linha',()=>{
+ const p=capture(),b=base(),item=p.queries[0].pages[1].payload.structuredContent.data.items[0];
+ delete item.occurrenceMonth;item.date=item.dueDate;delete item.dueDate;
+ const result=run(p,b);
+ assert.equal(result.pendingDetails[0].reason,'MONTHLY_DETAIL_MONTH_AMBIGUOUS');
+ assert.deepEqual(result.candidate,b);
+});
+test('recusa filtros restritivos, valores não definitivos e totais ausentes ou móveis',()=>{
+ for(const [change,code] of [
+  [d=>d.filters.search='term',/FILTER_CONTRADICTION/],
+  [d=>d.filters.accountIds=['restricted'],/FILTER_CONTRADICTION/],
+  [d=>d.filters.unverifiedFlag=false,/FILTER_CONTRADICTION/],
+  [d=>d.filters.orderBy='dateAsc',/FILTERS_CHANGED/],
+  [d=>delete d.totals,/TOTALS_MISSING/],
+  [d=>d.totals.expenses.total=601,/TOTALS_CHANGED/],
+  [d=>d.monetaryCoverage.hasEstimates=true,/COVERAGE_UNCONFIRMED/],
+  [d=>d.items[0].monetaryProjection.equivalentMinor='9999',/AGGREGATE_MISMATCH/]
+ ]){
+  const p=capture();change(p.queries[0].pages[2].payload.structuredContent.data);
+  assert.throws(()=>run(p),code);
+ }
+ const p=capture(),d=p.details[3].payload.structuredContent.data;
+ d.monetaryCoverage.finalMinor=d.transaction.monetaryProjection.equivalentMinor='9999';
+ assert.ok(run(p).findings.some(x=>x.code==='MONTHLY_DETAIL_VALUE_MISMATCH'));
+});
+
+test('rateio sem prova individual não soma o pai novamente nem libera a candidata',()=>{
+ const p=capture(),b=base(),item=p.queries[0].pages[0].payload.structuredContent.data.items[0];
+ item.categoriesCount=2;
+ p.details[0].payload.structuredContent.data.transaction.categorySplits=[
+  {id:'synthetic-split-a',description:'Sintético A',amount:40},
+  {id:'synthetic-split-b',description:'Sintético B',amount:60}
+ ];
+ const r=run(p,b);
+ assert.equal(r.reportTotals.amounts.expenses.minor,'60000');
+ assert.equal(r.reportTotals.amounts.expenses.count,6);
+ assert.ok(r.findings.some(f=>f.code==='SPLIT_MAPPING_REQUIRES_REVIEW'));
+ assert.deepEqual(r.candidate,b);assert.equal(r.applyAllowed,false);
 });

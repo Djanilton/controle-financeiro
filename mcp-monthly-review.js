@@ -11,6 +11,81 @@ const protectedRow=t=>t.recurringTemplate||t.isProjection||t.calculated||t.isCal
  t.monthlySavings===true||O.hasLocalChanges(t);
 const same=(a,b)=>JSON.stringify(a,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a.localeCompare(b))):x)===JSON.stringify(b,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a.localeCompare(b))):x);
 
+const reportTypes=['expenses','incomes','transfers'];
+const optionalEnums={groupBy:['none','category','subcategory','day','month'],orderBy:['dateAsc','dateDesc','valueAsc','valueDesc','description']};
+const optionalLists=new Set(['accountIds','cardIds','tagIds','expenseCategories','incomeCategories','originAccountIds','destinationAccountIds']);
+function harmlessDefault(key,value){
+ if(key==='search')return value==='';
+ if(key==='tagLogic')return value==='OR';
+ if(key==='onlyCreatedMonth')return value===true; // This flag affects grouping by creation date; this mode requires due.
+ if(key==='distributeInstallments')return value===false;
+ if(own(optionalEnums,key))return optionalEnums[key].includes(value);
+ if(key==='groupLimit')return Number.isSafeInteger(value)&&value>=0&&value<=100;
+ if(key==='groupOffset')return Number.isSafeInteger(value)&&value>=0;
+ return optionalLists.has(key)&&Array.isArray(value)&&value.length===0;
+}
+const integer=v=>typeof v==='string'&&/^-?\d+$/.test(v)?BigInt(v):Number.isSafeInteger(v)?BigInt(v):null;
+const minorValue=v=>{const n=O.minor(v,2);return n===null||!Number.isSafeInteger(n)?null:BigInt(n)};
+function pageTotals(body,d){
+ const totals=d.totals??body.totals;
+ need(totals&&typeof totals==='object'&&!Array.isArray(totals),'MONTHLY_TOTALS_MISSING');
+ if(own(d,'totals')&&own(body,'totals')&&d!==body)need(same(d.totals,body.totals),'MONTHLY_TOTALS_CONTRADICTION');
+ const coverage=d.monetaryCoverage??body.monetaryCoverage??body.metadata?.monetaryCoverage;
+ need(coverage&&coverage.complete===true&&coverage.hasEstimates===false&&Array.isArray(coverage.pendingNative)&&!coverage.pendingNative.length&&(!own(coverage,'finalMinor')||integer(coverage.finalMinor)!==null)&&
+  (coverage.baseCurrency??d.currency??body.currency)==='BRL'&&(coverage.baseScale??d.scale??body.scale)===2,'MONTHLY_MONETARY_COVERAGE_UNCONFIRMED');
+ const amounts={};
+ for(const type of reportTypes){
+  const value=totals[type],aggregate=value&&typeof value==='object';
+  const number=aggregate&&own(value,'finalMinor')?integer(value.finalMinor):minorValue(aggregate?value.total:value);
+  need(number!==null,'MONTHLY_TOTALS_VALUE_UNCONFIRMED');
+  if(aggregate&&own(value,'count'))need(Number.isSafeInteger(value.count)&&value.count>=0,'MONTHLY_TOTALS_VALUE_UNCONFIRMED');
+  if(aggregate&&own(value,'total'))need(minorValue(value.total)===number,'MONTHLY_TOTALS_CONTRADICTION');
+  amounts[type]={minor:String(number),count:aggregate?value.count??null:null};
+ }
+ return {amounts,totals,coverage};
+}
+function totalsOfRows(rows){
+ const amounts=Object.fromEntries(reportTypes.map(t=>[t,{total:0n,count:0}]));
+ for(const {item} of rows){
+  const type=O.normalizeType(item.type),m=item.monetaryProjection,minor=integer(m?.equivalentMinor);
+  need(amounts[type]&&m?.baseCurrency==='BRL'&&m.baseScale===2&&m.status==='confirmed'&&m.pendingReason===null&&typeof m.equivalentMinor==='string'&&minor!==null,'MONTHLY_ROW_TOTAL_UNCONFIRMED');
+  amounts[type].total+=minor;amounts[type].count++;
+ }
+ return amounts;
+}
+const evidenceKey=(profile,item)=>JSON.stringify([profile,O.normalizeType(item.type),item.id,item.splitId??null]);
+function resolveMonthlyRows(packet,queries){
+ const details=O.collect({...packet,queries:[]}).details;
+ const byKey=new Map();
+ for(const [key,detail] of details){
+  const [profile,type,id,month,splitId]=JSON.parse(key);
+  const anchor=evidenceKey(profile,{type,id,splitId}),list=byKey.get(anchor)||[];
+  list.push({key,month,due:O.calendarDue(detail.dueDate)});byKey.set(anchor,list);
+ }
+ const pendingDetails=[],keys=new Set(),normalized=[];
+ for(const page of queries){
+  const items=[];
+  for(const item of page.items){
+   need(typeof item.id==='string'&&item.id&&O.normalizeType(item.type),'MONTHLY_ROW_ID_UNCONFIRMED');
+   let resolved=item;
+   if(!own(item,'occurrenceMonth')||item.occurrenceMonth==null){
+    const candidates=byKey.get(evidenceKey(packet.profileId,item))||[],due=O.calendarDue(item.dueDate);
+    const compatible=due?candidates.filter(t=>t.due===due):candidates;
+    if(compatible.length!==1){
+     pendingDetails.push({id:item.id,type:item.type,reportedDate:item.date??null,hypothesisMonth:page.request.startDate.slice(0,7),
+      reason:compatible.length>1?'MONTHLY_DETAIL_MONTH_AMBIGUOUS':'MONTHLY_DETAIL_MONTH_REQUIRED'});
+     continue;
+    }
+    resolved={...item,occurrenceMonth:compatible[0].month};
+   }
+   const key=O.identityKey(packet.profileId,resolved);
+   need(!keys.has(key),'MONTHLY_DUPLICATE_OCCURRENCE');keys.add(key);items.push(resolved);
+  }
+  normalized.push({request:page.request,payload:{structuredContent:{...page.body,data:{...page.data,items}}}});
+ }
+ return {pendingDetails,keys,normalized};
+}
+
 function monthlyCapture(packet){
  need(packet?.schema===O.SCHEMA&&packet.queries?.length===1,'MONTHLY_REPORT_REQUIRED');
  const q=packet.queries[0],request=q.request;
@@ -21,7 +96,7 @@ function monthlyCapture(packet){
  const nextMonth=new Date(from+'T00:00:00Z');nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);nextMonth.setUTCDate(0);
  need(to===nextMonth.toISOString().slice(0,10),'MONTHLY_WINDOW_REQUIRED');
 
- const keys=new Set();let declared=null,offset=0,ended=false;
+ const pages=[],rows=[],known=new Set();let declared=null,offset=0,ended=false,stableTotals=null,effectiveDefaults=null;
  for(const page of q.pages){
   need(!ended&&page.request?.offset===offset&&same({...page.request,offset:0},request),'MONTHLY_PAGE_CURSOR_INVALID');
   const envelope={},body=O.readEnvelope(page.payload,envelope),d=body.data||body;
@@ -31,22 +106,34 @@ function monthlyCapture(packet){
    for(const key of ['bankRefreshMayBeRequested','requestUpdateOpenFinance'])if(own(value,key))need(value[key]===false,'MONTHLY_REFRESH_CONTRADICTION');
   }
   const filters=[body.querySummary,d.querySummary,d.filters,body.filters,body.metadata?.criteria,envelope.metadata?.criteria].filter(Boolean);
-  const confirmed={};
+  const confirmed={},defaults={};
   const ref=(k,v)=>k==='dateReference'&&v==='vencimento'?'due':v;
   for(const f of filters)for(const [key,value] of Object.entries(f)){
    if(key==='limit'||key==='offset')continue;
-   need(own(request,key)&&same(ref(key,value),request[key]),'MONTHLY_FILTER_CONTRADICTION');
+   if(!own(request,key)){
+    need(harmlessDefault(key,value)&&(!own(defaults,key)||same(defaults[key],value)),'MONTHLY_FILTER_CONTRADICTION');
+    defaults[key]=value;continue;
+   }
+   need(same(ref(key,value),request[key]),'MONTHLY_FILTER_CONTRADICTION');
    confirmed[key]=ref(key,value);
   }
+  if(effectiveDefaults!==null)need(same(defaults,effectiveDefaults),'MONTHLY_FILTERS_CHANGED');
+  effectiveDefaults=defaults;
   for(const key of Object.keys(request).filter(k=>!['limit','offset','requestUpdateOpenFinance','profileId'].includes(k)))need(own(confirmed,key),'MONTHLY_FILTERS_NOT_REPORTED');
   const items=d.items??d.transactions,p=d.pagination??body.pagination;
   need(Array.isArray(items)&&items.length<=request.limit&&p&&typeof p.hasMore==='boolean'&&Number.isSafeInteger(p.totalCount)&&p.totalCount>=0&&p.totalCount<=100000,'MONTHLY_PAGINATION_REQUIRED');
   need((declared===null||p.totalCount===declared)&&(!own(p,'offset')||p.offset===offset),'MONTHLY_PAGE_TOTAL_CHANGED');
   declared=p.totalCount;
+  const totals=pageTotals(body,d);
+  if(stableTotals!==null)need(same(stableTotals,totals),'MONTHLY_TOTALS_CHANGED');
+  stableTotals=totals;pages.push({request:page.request,body,data:d,items});
   for(const item of items){
    if(own(item,'profileId'))need(item.profileId===packet.profileId,'MONTHLY_PROFILE_MISMATCH');
-   const key=O.identityKey(packet.profileId,item);
-   need(!keys.has(key),'MONTHLY_DUPLICATE_OCCURRENCE');keys.add(key);
+   if(item.occurrenceMonth!=null){
+    const key=O.identityKey(packet.profileId,item);
+    need(!known.has(key),'MONTHLY_DUPLICATE_OCCURRENCE');known.add(key);
+   }
+   rows.push({item});
   }
   offset+=items.length;need(offset<=declared,'MONTHLY_PAGE_COUNT_MISMATCH');
   if(p.hasMore)need(items.length&&p.nextOffset===offset&&offset<declared,'MONTHLY_PAGE_CURSOR_INVALID');
@@ -54,7 +141,15 @@ function monthlyCapture(packet){
  }
  need(ended,'MONTHLY_MISSING_PAGE');
  for(const detail of packet.details||[])need(detail.request?.requestUpdateOpenFinance===false,'MONTHLY_DETAIL_NO_REFRESH_REQUIRED');
- return {window:{from,to,dateReference:'due'},keys,pageCount:q.pages.length};
+ const amounts=totalsOfRows(rows);
+ for(const type of reportTypes){
+  const expected=stableTotals.amounts[type],actual=amounts[type];
+  need(actual.total===BigInt(expected.minor)&&(expected.count===null||actual.count===expected.count),'MONTHLY_AGGREGATE_MISMATCH');
+ }
+ const resolved=resolveMonthlyRows(packet,pages);
+ return {window:{from,to,dateReference:'due'},keys:resolved.keys,receivedCount:rows.length,pageCount:q.pages.length,pendingDetails:resolved.pendingDetails,
+  reportTotals:stableTotals,normalized:{...packet,queries:[{...q,pages:resolved.normalized}]}};
+
 }
 function summarize(rows){
  const groups=new Map();
@@ -66,7 +161,11 @@ function summarize(rows){
  return [...groups.values()];
 }
 function preview(base,packet,{accountLinks=[],cardLinks=[],isProtected}={}){
- const collected=monthlyCapture(packet),capture=O.collect(packet),{window,keys,pageCount}=collected,profileId=packet.profileId;
+ const collected=monthlyCapture(packet),{window,keys,pageCount,receivedCount,normalized,pendingDetails,reportTotals}=collected,profileId=packet.profileId;
+ if(pendingDetails.length)return {schema:'mcp-monthly-review-preview-v1',profileId,window,pagesReceived:pageCount,receivedCount,
+  snapshot:false,complete:false,replacementAllowed:false,applyAllowed:false,findings:pendingDetails,pendingDetails,reportTotals,
+  categoryReports:[],observed:[],absences:[],dateDifferences:[],totals:[],before:structuredClone(base),candidate:structuredClone(base)};
+ const capture=O.collect(normalized);
  const original=base.data.transactions,manual=base.manual.transactions;
  const findings=[],dateDifferences=[],oldByKey=new Map(original.map(t=>[O.remoteKey(t),t]));
  for(const {item} of capture.rows){
@@ -75,8 +174,9 @@ function preview(base,packet,{accountLinks=[],cardLinks=[],isProtected}={}){
   if(!due||due<window.from||due>window.to){findings.push({key,code:'MONTHLY_DUE_NOT_CONFIRMED'});continue}
   const evidence=O.projectionEvidence(detail,context,{profileId,transactionId:item.id,type:item.type,month:item.occurrenceMonth});
   if(!evidence.proposalAllowed||!evidence.coverage.some(c=>c.kindRecognized&&c.flagsConsistent))findings.push({key,code:'MONTHLY_MONEY_NOT_CONFIRMED'});
+  else if(integer(item.monetaryProjection.equivalentMinor)!==integer(detail.monetaryProjection.equivalentMinor))findings.push({key,code:'MONTHLY_DETAIL_VALUE_MISMATCH'});
  }
- const reviewed=O.compare(original,packet,{window,accountLinks,cardLinks,isProtected:t=>protectedRow(t)||isProtected?.(t),protectedRecords:manual});
+ const reviewed=O.compare(original,normalized,{window,accountLinks,cardLinks,isProtected:t=>protectedRow(t)||isProtected?.(t),protectedRecords:manual});
  const observed=reviewed.passed&&!findings.length?reviewed.rows.filter(t=>keys.has(O.remoteKey(t))):[];
  const localIds=new Map();
  for(const t of original){const list=localIds.get(t.id)||[];list.push(t);localIds.set(t.id,list)}
@@ -84,7 +184,7 @@ function preview(base,packet,{accountLinks=[],cardLinks=[],isProtected}={}){
   const list=localIds.get(id)||[],row=list[0];
   return {id,retained:true,reviewEligible:list.length===1&&!!O.remoteKey(row)&&!protectedRow(row)&&!isProtected?.(row),reason:'MONTHLY_ABSENCE_IS_NOT_DELETION'};
  });
- return {schema:'mcp-monthly-review-preview-v1',profileId,window,pagesReceived:pageCount,receivedCount:keys.size,
+ return {schema:'mcp-monthly-review-preview-v1',profileId,window,pagesReceived:pageCount,receivedCount,reportTotals,
   snapshot:false,complete:false,replacementAllowed:false,applyAllowed:false,
   findings:[...findings,...reviewed.conflicts],categoryReports:reviewed.categoryReports,observed:observed.map(t=>t.id),
   absences,dateDifferences,totals:summarize(observed),before:structuredClone(base),
